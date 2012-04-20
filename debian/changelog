@@ -1,3 +1,18 @@
+gst-libav1.0 (0.11.90-1) experimental; urgency=low
+
+  * Imported Upstream version 0.11.90
+  * Imported debian/ from gstreamer0.10-ffmpeg 0.10.13-1
+  * Updated debian/ for GStreamer 1.0
+    + Replaced ABI 0.10 by 1.0
+    + Replaced version 0.10.x by 0.11.90
+    + Replaced gstreamer0.10-ffmpeg by gst-libav1.0
+  * Use dh-autoreconf
+  * Added a build-dep on yasm
+  * Disabled hardening flags with DEB_BUILD_MAINT_OPTIONS
+    + Also updated build-dep and debian/compat accordingly
+
+ -- Olivier Naudan <o-naudan@ti.com>  Tue, 24 Apr 2012 13:01:02 -0400
+
 gstreamer0.10-ffmpeg (0.10.13-1) unstable; urgency=low
 
   * New upstream release:
