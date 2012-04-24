@@ -22,7 +22,8 @@ Build-Depends: debhelper (>= 7),
                libpostproc-dev (>= 4:0.7),
                libavformat-dev (>= 4:0.7),
                libswscale-dev (>= 4:0.7),
-               libbz2-dev
+               libbz2-dev,
+               yasm
 Standards-Version: 3.8.4
 
 Package: gst-libav1.0
