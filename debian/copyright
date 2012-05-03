@@ -3,9 +3,35 @@ Wed, 16 Jun 2004 22:52:13 -0400
 
 It was downloaded from http://gstreamer.freedesktop.org/
 
-Upstream Authors:
+Format: http://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: GStreamer libav Plugins 1.0
+Upstream-Contact: gstreamer-devel@lists.freedesktop.org
+Source: http://gstreamer.freedesktop.org
 
-    The GStreamer Team
+
+Files: ext/ffmpeg/gstffmpeg.c
+ ext/ffmpeg/gstffmpeg.h
+ ext/ffmpeg/gstffmpegcodecmap.h
+ ext/ffmpeg/gstffmpegdec.c
+ ext/ffmpeg/gstffmpegdemux.c
+ ext/ffmpeg/gstffmpegenc.c
+ ext/ffmpeg/gstffmpegenc.h
+ ext/ffmpeg/gstffmpegmux.c
+ ext/ffmpeg/gstffmpegprotocol.c
+Copyright: <1999> Erik Walthinsen <omega@cse.ogi.edu>
+License: LGPL-2+
+
+Files: ext/ffmpeg/gstffmpegcfg.c
+ ext/ffmpeg/gstffmpegcfg.h
+ ext/ffmpeg/gstffmpegpipe.h
+Copyright: <2006> Mark Nauwelaerts <manauw@skynet.be>
+License: LGPL-2+
+
+Files: gst-libs/ext/libav/
+Copyright: The libav team
+License: LGPL-2.1+
+
+ Not used for this source package
 
 Copyright:
 

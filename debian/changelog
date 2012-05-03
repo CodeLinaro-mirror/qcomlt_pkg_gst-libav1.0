@@ -15,8 +15,9 @@ gst-libav1.0 (0.11.90-1) experimental; urgency=low
   [ Sebastian Dröge ]
   * Transition package to multi-arch.
   * Use gstreamer1.0-libav as binary package names for consistency.
+  * Update copyright.
 
- -- Sebastian Dröge <slomo@debian.org>  Thu, 03 May 2012 13:55:24 +0200
+ -- Sebastian Dröge <slomo@debian.org>  Thu, 03 May 2012 19:20:40 +0200
 
 gstreamer0.10-ffmpeg (0.10.13-1) unstable; urgency=low
 
