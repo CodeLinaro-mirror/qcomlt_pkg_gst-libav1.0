@@ -1,5 +1,6 @@
 gst-libav1.0 (0.11.90-1) experimental; urgency=low
 
+  [ Olivier Naudan ]
   * Imported Upstream version 0.11.90
   * Imported debian/ from gstreamer0.10-ffmpeg 0.10.13-1
   * Updated debian/ for GStreamer 1.0
@@ -11,7 +12,11 @@ gst-libav1.0 (0.11.90-1) experimental; urgency=low
   * Disabled hardening flags with DEB_BUILD_MAINT_OPTIONS
     + Also updated build-dep and debian/compat accordingly
 
- -- Olivier Naudan <o-naudan@ti.com>  Tue, 24 Apr 2012 13:01:02 -0400
+  [ Sebastian Dröge ]
+  * Transition package to multi-arch.
+  * Use gstreamer1.0-libav as binary package names for consistency.
+
+ -- Sebastian Dröge <slomo@debian.org>  Thu, 03 May 2012 13:55:24 +0200
 
 gstreamer0.10-ffmpeg (0.10.13-1) unstable; urgency=low
 
