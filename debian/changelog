@@ -1,8 +1,14 @@
-gst-libav1.0 (0.11.90-2) UNRELEASED; urgency=low
+gst-libav1.0 (0.11.91-1) experimental; urgency=low
 
   * Build-depend on GLib >= 2.31.14.
+  * New upstream release, "Help master! A boy is stealing me!":
+    + debian/control:
+      - Build-depend on GStreamer core/base >= 0.11.91.
+  * debian/control:
+    + Update debhelper build-dependency.
+    + Update Standards-Version.
 
- -- Sebastian Dröge <slomo@debian.org>  Thu, 03 May 2012 19:46:02 +0200
+ -- Sebastian Dröge <slomo@debian.org>  Tue, 22 May 2012 13:58:48 +0200
 
 gst-libav1.0 (0.11.90-1) experimental; urgency=low
 
