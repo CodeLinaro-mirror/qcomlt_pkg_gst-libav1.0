@@ -5,7 +5,7 @@
 
 
 Name: 		%{gstreamer}-ffmpeg
-Version: 	0.11.90
+Version: 	0.11.91
 Release:	1	
 Summary: 	GStreamer Streaming-media framework plug-in using FFmpeg.
 
