@@ -1,3 +1,9 @@
+gst-libav1.0 (0.11.92-1) experimental; urgency=low
+
+  * New upstream release, "Wish You Were Here".
+
+ -- Sebastian Dröge <slomo@debian.org>  Fri, 08 Jun 2012 13:39:54 +0200
+
 gst-libav1.0 (0.11.91-1) experimental; urgency=low
 
   * Build-depend on GLib >= 2.31.14.
