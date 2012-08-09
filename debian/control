@@ -15,12 +15,12 @@ Build-Depends: debhelper (>= 9),
                libtool (>= 2.2.6),
                autopoint (>= 0.17),
                zlib1g-dev,
-               libglib2.0-dev (>= 2.31.14),
+               libglib2.0-dev (>= 2.32),
                pkg-config (>= 0.11.0),
-               libgstreamer1.0-dev (>= 0.11.92),
-               libgstreamer-plugins-base1.0-dev (>= 0.11.92),
-               liborc-0.4-dev (>= 1:0.4.6),
-               gstreamer1.0-tools (>= 0.11.92),
+               libgstreamer1.0-dev (>= 0.11.93),
+               libgstreamer-plugins-base1.0-dev (>= 0.11.93),
+               liborc-0.4-dev (>= 1:0.4.16),
+               gstreamer1.0-tools (>= 0.11.93),
                libavcodec-dev (>= 4:0.7),
                libpostproc-dev (>= 4:0.7),
                libavformat-dev (>= 4:0.7),
@@ -45,7 +45,7 @@ Provides: ${gstreamer:Provides}
 Description: FFmpeg plugin for GStreamer
  This GStreamer plugin supports a large number of audio and video compression
  formats through the use of the FFmpeg library.  The plugin contains GStreamer
-# elements for encoding 40+ formats (MPEG, DivX, MPEG4, AC3, DV, ...), decoding
+ elements for encoding 40+ formats (MPEG, DivX, MPEG4, AC3, DV, ...), decoding
  elements for decoding 90+ formats (AVI, MPEG, OGG, Matroska, ASF, ...),
  demuxing 30+ formats and colorspace conversion.
  .
@@ -71,7 +71,7 @@ Provides: ${gstreamer:Provides}
 Description: FFmpeg plugin for GStreamer (debug symbols)
  This GStreamer plugin supports a large number of audio and video compression
  formats through the use of the FFmpeg library.  The plugin contains GStreamer
-# elements for encoding 40+ formats (MPEG, DivX, MPEG4, AC3, DV, ...), decoding
+ elements for encoding 40+ formats (MPEG, DivX, MPEG4, AC3, DV, ...), decoding
  elements for decoding 90+ formats (AVI, MPEG, OGG, Matroska, ASF, ...),
  demuxing 30+ formats and colorspace conversion.
  .

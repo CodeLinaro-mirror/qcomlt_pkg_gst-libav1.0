@@ -14,6 +14,6 @@ Index: gstreamer0.10-ffmpeg-0.10.10.2/ext/ffmpeg/gstffmpeg.c
 +      "libswscale.so.0",
 +      GST_PLUGIN_DEPENDENCY_FLAG_NONE);
 +
-   gst_ffmpegenc_register (plugin);
-   gst_ffmpegdec_register (plugin);
-   gst_ffmpegdemux_register (plugin);
+   gst_ffmpegaudenc_register (plugin);
+   gst_ffmpegvidenc_register (plugin);
+   gst_ffmpegauddec_register (plugin);

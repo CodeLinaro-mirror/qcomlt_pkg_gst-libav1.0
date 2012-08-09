@@ -1,3 +1,13 @@
+gst-libav1.0 (0.11.93-1) experimental; urgency=low
+
+  * New upstream release:
+    + debian/control:
+      - Build-depend on GStreamer core/base >= 0.11.93.
+      - Build-depend on GLIB >= 2.32.
+      - Build-depend on ORC >= 0.4.16.
+
+ -- Sebastian Dröge <slomo@debian.org>  Thu, 09 Aug 2012 12:02:53 +0200
+
 gst-libav1.0 (0.11.92-1) experimental; urgency=low
 
   * New upstream release, "Wish You Were Here":
