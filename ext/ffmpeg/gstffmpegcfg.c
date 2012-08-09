@@ -26,7 +26,7 @@
 #endif
 
 #include "gstffmpeg.h"
-#include "gstffmpegenc.h"
+#include "gstffmpegvidenc.h"
 #include "gstffmpegcfg.h"
 
 #include <string.h>
@@ -324,7 +324,7 @@ struct _GParamSpecData
 /* properties whose member offset is higher than the config base
  * can be copied directly at context configuration time;
  * and can also retrieve a default value from lavc */
-#define CONTEXT_CONFIG_OFFSET   G_STRUCT_OFFSET (GstFFMpegEnc, config)
+#define CONTEXT_CONFIG_OFFSET   G_STRUCT_OFFSET (GstFFMpegVidEnc, config)
 
 /* additional info is named pointer specified by the quark */
 static GQuark quark;
@@ -339,7 +339,7 @@ static GList *property_list;
     default, include, exclude)                                          \
 G_STMT_START {                                                          \
   GParamSpecData *_qdata = g_new0 (GParamSpecData, 1);                  \
-  GstFFMpegEnc _enc;                                                    \
+  GstFFMpegVidEnc _enc;                                                    \
   _qdata->offset = G_STRUCT_OFFSET (struct_type, member);               \
   _qdata->size = sizeof (_enc.member);                                  \
   _qdata->lavc_default = default;                                       \
@@ -350,7 +350,7 @@ G_STMT_START {                                                          \
 } G_STMT_END
 
 #define gst_ffmpeg_add_pspec(pspec, member, default, include, exclude)       \
-  gst_ffmpeg_add_pspec_full (pspec, property_list, GstFFMpegEnc, member,     \
+  gst_ffmpeg_add_pspec_full (pspec, property_list, GstFFMpegVidEnc, member,     \
       default, include, exclude)
 
 /* ==== BEGIN CONFIGURATION SECTION ==== */
@@ -400,11 +400,6 @@ gst_ffmpeg_cfg_init (void)
       "Constant Quantizer", 0, 30, 0.01f,
       G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
   gst_ffmpeg_add_pspec (pspec, quantizer, FALSE, mpeg, NULL);
-
-  pspec = g_param_spec_string ("statsfile", "Statistics Filename",
-      "Filename to store data for 2-pass encoding (deprecated, use multipass-cache-file)",
-      "stats.log", G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
-  gst_ffmpeg_add_pspec (pspec, filename, FALSE, mpeg, NULL);
 
   pspec = g_param_spec_string ("multipass-cache-file", "Multipass Cache File",
       "Filename for multipass cache file", "stats.log",
@@ -486,16 +481,6 @@ gst_ffmpeg_cfg_init (void)
       "Maximum Quantizer Difference between frames",
       1, 31, 3, G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
   gst_ffmpeg_add_pspec (pspec, config.max_qdiff, FALSE, mpeg, NULL);
-
-  pspec = g_param_spec_int ("mb-qmin", "Minimum MB Quantizer (DEPRECATED)",
-      "Minimum MB Quantizer (DEPRECATED, use qmin instead)", 0, 31, 2,
-      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
-  gst_ffmpeg_add_pspec (pspec, config.qmin, FALSE, mpeg, NULL);
-
-  pspec = g_param_spec_int ("mb-qmax", "Maximum MB Quantizer (DEPRECATED)",
-      "Maximum MB Quantizer (DEPRECATED, use qmax instead)", 0, 31, 31,
-      G_PARAM_READWRITE | G_PARAM_STATIC_STRINGS);
-  gst_ffmpeg_add_pspec (pspec, config.qmax, FALSE, mpeg, NULL);
 
   pspec = g_param_spec_int ("lmin", "Minimum Lagrange Multiplier",
       "Minimum Lagrange Multiplier", 1, 31, 2,
@@ -755,7 +740,7 @@ gst_ffmpeg_cfg_codec_has_pspec (enum CodecID codec_id, GParamSpec * pspec)
 
 /* install all properties for klass that have been registered in property_list */
 void
-gst_ffmpeg_cfg_install_property (GstFFMpegEncClass * klass, guint base)
+gst_ffmpeg_cfg_install_property (GstFFMpegVidEncClass * klass, guint base)
 {
   GParamSpec *pspec;
   GList *list;
@@ -823,15 +808,6 @@ gst_ffmpeg_cfg_install_property (GstFFMpegEncClass * klass, guint base)
               : puint->default_value, pspec->flags);
           break;
         }
-        case G_TYPE_ULONG:{
-          GParamSpecULong *pulong = G_PARAM_SPEC_ULONG (pspec);
-
-          pspec = g_param_spec_ulong (name, nick, blurb,
-              pulong->minimum, pulong->maximum,
-              lavc_default ? G_STRUCT_MEMBER (gulong, ctx, ctx_offset)
-              : pulong->default_value, pspec->flags);
-          break;
-        }
         case G_TYPE_FLOAT:{
           GParamSpecFloat *pfloat = G_PARAM_SPEC_FLOAT (pspec);
 
@@ -887,7 +863,7 @@ gboolean
 gst_ffmpeg_cfg_set_property (GObject * object,
     const GValue * value, GParamSpec * pspec)
 {
-  GstFFMpegEnc *ffmpegenc = (GstFFMpegEnc *) (object);
+  GstFFMpegVidEnc *ffmpegenc = (GstFFMpegVidEnc *) (object);
   GParamSpecData *qdata;
 
   qdata = g_param_spec_get_qdata (pspec, quark);
@@ -912,11 +888,6 @@ gst_ffmpeg_cfg_set_property (GObject * object,
       g_return_val_if_fail (qdata->size == sizeof (gint), TRUE);
       G_STRUCT_MEMBER (gint, ffmpegenc, qdata->offset) =
           g_value_get_int (value);
-      break;
-    case G_TYPE_ULONG:
-      g_return_val_if_fail (qdata->size == sizeof (gulong), TRUE);
-      G_STRUCT_MEMBER (glong, ffmpegenc, qdata->offset) =
-          g_value_get_ulong (value);
       break;
     case G_TYPE_FLOAT:
       g_return_val_if_fail (qdata->size == sizeof (gfloat), TRUE);
@@ -955,7 +926,7 @@ gboolean
 gst_ffmpeg_cfg_get_property (GObject * object,
     GValue * value, GParamSpec * pspec)
 {
-  GstFFMpegEnc *ffmpegenc = (GstFFMpegEnc *) (object);
+  GstFFMpegVidEnc *ffmpegenc = (GstFFMpegVidEnc *) (object);
   GParamSpecData *qdata;
 
   qdata = g_param_spec_get_qdata (pspec, quark);
@@ -979,11 +950,6 @@ gst_ffmpeg_cfg_get_property (GObject * object,
     case G_TYPE_INT:
       g_return_val_if_fail (qdata->size == sizeof (gint), TRUE);
       g_value_set_int (value, G_STRUCT_MEMBER (gint, ffmpegenc, qdata->offset));
-      break;
-    case G_TYPE_ULONG:
-      g_return_val_if_fail (qdata->size == sizeof (gulong), TRUE);
-      g_value_set_ulong (value,
-          G_STRUCT_MEMBER (glong, ffmpegenc, qdata->offset));
       break;
     case G_TYPE_FLOAT:
       g_return_val_if_fail (qdata->size == sizeof (gfloat), TRUE);
@@ -1015,7 +981,7 @@ gst_ffmpeg_cfg_get_property (GObject * object,
 }
 
 void
-gst_ffmpeg_cfg_set_defaults (GstFFMpegEnc * ffmpegenc)
+gst_ffmpeg_cfg_set_defaults (GstFFMpegVidEnc * ffmpegenc)
 {
   GParamSpec **pspecs;
   guint num_props, i;
@@ -1043,10 +1009,11 @@ gst_ffmpeg_cfg_set_defaults (GstFFMpegEnc * ffmpegenc)
 
 
 void
-gst_ffmpeg_cfg_fill_context (GstFFMpegEnc * ffmpegenc, AVCodecContext * context)
+gst_ffmpeg_cfg_fill_context (GstFFMpegVidEnc * ffmpegenc,
+    AVCodecContext * context)
 {
-  GstFFMpegEncClass *klass
-      = (GstFFMpegEncClass *) G_OBJECT_GET_CLASS (ffmpegenc);
+  GstFFMpegVidEncClass *klass
+      = (GstFFMpegVidEncClass *) G_OBJECT_GET_CLASS (ffmpegenc);
   GParamSpec *pspec;
   GParamSpecData *qdata;
   GList *list;
@@ -1078,7 +1045,7 @@ gst_ffmpeg_cfg_fill_context (GstFFMpegEnc * ffmpegenc, AVCodecContext * context)
 }
 
 void
-gst_ffmpeg_cfg_finalize (GstFFMpegEnc * ffmpegenc)
+gst_ffmpeg_cfg_finalize (GstFFMpegVidEnc * ffmpegenc)
 {
   GParamSpec **pspecs;
   guint num_props, i;
