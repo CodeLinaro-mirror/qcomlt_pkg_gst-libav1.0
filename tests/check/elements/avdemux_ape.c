@@ -97,7 +97,7 @@ read_tags_from_file (const gchar * file, gboolean push_mode)
 
   /* kids, don't use a sync handler for this at home, really; we do because
    * we just want to abort and nothing else */
-  gst_bus_set_sync_handler (bus, error_cb, (gpointer) file);
+  gst_bus_set_sync_handler (bus, error_cb, (gpointer) file, NULL);
 
   gst_bin_add_many (GST_BIN (pipeline), src, dec, sink, NULL);
   gst_element_link_many (src, dec, NULL);
@@ -150,7 +150,7 @@ run_check_for_file (const gchar * filename, CheckTagsFunc * check_func)
   tags = read_tags_from_file (filename, FALSE);
   fail_unless (tags != NULL, "Failed to extract tags from '%s'", filename);
   check_func (tags, filename);
-  gst_tag_list_free (tags);
+  gst_tag_list_unref (tags);
 }
 
 #define tag_list_has_tag(taglist,tag) \
