@@ -23,16 +23,13 @@
 #endif
 #include <string.h>
 #include <errno.h>
-#ifdef HAVE_LIBAV_UNINSTALLED
-#include <avformat.h>
-#else
+
 #include <libavformat/avformat.h>
-#endif
 
 #include <gst/gst.h>
 
-#include "gstffmpeg.h"
-#include "gstffmpegpipe.h"
+#include "gstav.h"
+#include "gstavpipe.h"
 
 typedef struct _GstProtocolInfo GstProtocolInfo;
 

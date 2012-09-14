@@ -24,23 +24,15 @@
 #endif
 
 #include <string.h>
-#ifdef HAVE_LIBAV_UNINSTALLED
-#include <avformat.h>
-#ifdef HAVE_AVI_H
-#include <avi.h>
-#endif
-#else
+
 #include <libavformat/avformat.h>
-#ifdef HAVE_AVI_H
-#include <ffmpeg/avi.h>
-#endif
-#endif
+/* #include <ffmpeg/avi.h> */
 #include <gst/gst.h>
 
-#include "gstffmpeg.h"
-#include "gstffmpegcodecmap.h"
-#include "gstffmpegutils.h"
-#include "gstffmpegpipe.h"
+#include "gstav.h"
+#include "gstavcodecmap.h"
+#include "gstavutils.h"
+#include "gstavpipe.h"
 
 #define MAX_STREAMS 20
 
@@ -285,8 +277,8 @@ gst_ffmpegdemux_init (GstFFMpegDemux * demux)
   gst_segment_init (&demux->segment, GST_FORMAT_TIME);
 
   /* push based data */
-  demux->ffpipe.tlock = g_mutex_new ();
-  demux->ffpipe.cond = g_cond_new ();
+  g_mutex_init (&demux->ffpipe.tlock);
+  g_cond_init (&demux->ffpipe.cond);
   demux->ffpipe.adapter = gst_adapter_new ();
 
   /* blacklist unreliable push-based demuxers */
@@ -303,8 +295,8 @@ gst_ffmpegdemux_finalize (GObject * object)
 
   demux = (GstFFMpegDemux *) object;
 
-  g_mutex_free (demux->ffpipe.tlock);
-  g_cond_free (demux->ffpipe.cond);
+  g_mutex_clear (&demux->ffpipe.tlock);
+  g_cond_clear (&demux->ffpipe.cond);
   gst_object_unref (demux->ffpipe.adapter);
 
   gst_object_unref (demux->task);
@@ -1710,7 +1702,8 @@ gst_ffmpegdemux_sink_activate (GstPad * sinkpad, GstObject * parent)
     goto activate_push;
   }
 
-  pull_mode = gst_query_has_scheduling_mode (query, GST_PAD_MODE_PULL);
+  pull_mode = gst_query_has_scheduling_mode_with_flags (query,
+      GST_PAD_MODE_PULL, GST_SCHEDULING_FLAG_SEEKABLE);
   gst_query_unref (query);
 
   if (!pull_mode)
@@ -1995,8 +1988,8 @@ gst_ffmpegdemux_register (GstPlugin * plugin)
       rank = GST_RANK_MARGINAL;
     else {
       GST_DEBUG ("ignoring %s", in_plugin->name);
-      rank = GST_RANK_MARGINAL;
-      //goto next;
+      rank = GST_RANK_NONE;
+      goto next;
     }
 
     p = name = g_strdup (in_plugin->name);
