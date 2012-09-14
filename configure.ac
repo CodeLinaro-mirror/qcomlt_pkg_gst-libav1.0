@@ -3,7 +3,7 @@ AC_PREREQ(2.62)
 dnl initialize autoconf
 dnl when going to/from release please set the nano (fourth number) right !
 dnl releases only do Wall, cvs and prerelease does Werror too
-AC_INIT(GStreamer libav, 0.11.93,
+AC_INIT(GStreamer libav, 0.11.94,
     http://bugzilla.gnome.org/enter_bug.cgi?product=GStreamer,
     gst-libav)
 
@@ -19,7 +19,7 @@ dnl check if this is a release version
 AS_NANO(GST_GIT="no", GST_GIT="yes")
 
 dnl can autoconf find the source ?
-AC_CONFIG_SRCDIR([ext/ffmpeg/gstffmpeg.c])
+AC_CONFIG_SRCDIR([ext/libav/gstav.c])
 
 dnl define the output header for config
 AM_CONFIG_HEADER([config.h])
@@ -45,8 +45,10 @@ AG_GST_LIBTOOL_PREPARE
 AS_LIBTOOL(GST, 0, 0, 0)
 
 dnl *** required versions of GStreamer stuff ***
-GST_REQ=0.11.93
+GST_REQ=0.11.94
+
 ORC_REQ=0.4.16
+ORC_CHECK([$ORC_REQ])
 
 dnl *** autotools stuff ****
 
@@ -87,7 +89,7 @@ AM_CONDITIONAL(HAVE_VALGRIND, test ! "x$VALGRIND_PATH" = "xno")
 
 dnl check for documentation tools
 AG_GST_DOCBOOK_CHECK
-GTK_DOC_CHECK([1.3])
+GTK_DOC_CHECK([1.12])
 AS_PATH_PYTHON([2.1])
 AG_GST_PLUGIN_DOCS([1.3],[2.1])
 
@@ -122,9 +124,6 @@ AM_CONDITIONAL(HAVE_GST_CHECK, test "x$HAVE_GST_CHECK" = "xyes")
 
 AC_MSG_NOTICE(Using GStreamer Core Plugins in $GST_PLUGINS_DIR)
 AC_MSG_NOTICE(Using GStreamer Base Plugins in $GSTPB_PLUGINS_DIR)
-
-dnl orc is required for cpu detection for libpostproc
-ORC_CHECK([$ORC_REQ])
 
 dnl *** set variables based on configure arguments ***
 
@@ -221,9 +220,6 @@ AC_ARG_WITH(system-libav,
 
 if test "x$with_system_libav" = "xyes"; then
   PKG_CHECK_MODULES(LIBAV, libavformat libavcodec libavutil) 
-  if test "x$enable_lgpl" != "xyes"; then
-    PKG_CHECK_MODULES(POSTPROC, libpostproc libavcodec libavutil)
-  fi
   PKG_CHECK_MODULES(SWSCALE, libswscale libavutil)
   saved_CPPFLAGS="$CPPFLAGS"
   CPPFLAGS="$CPPFLAGS $LIBAV_CFLAGS"
@@ -268,34 +264,18 @@ else
   AC_MSG_NOTICE([Using local Libav snapshot])
   
   dnl libgstlibav.la: include dirs
-  LIBAV_CFLAGS="-I \$(top_srcdir)/gst-libs/ext/libav/libavutil \
-  		 -I \$(top_srcdir)/gst-libs/ext/libav/libavformat \
-                 -I \$(top_srcdir)/gst-libs/ext/libav/libavcodec \
-		 -I \$(top_srcdir)/gst-libs/ext/libav \
-		 -I \$(top_builddir)/gst-libs/ext/libav \
+  LIBAV_CFLAGS="-I \$(top_srcdir)/gst-libs/ext/libav \
+                -I \$(top_builddir)/gst-libs/ext/libav \
                  -Wno-deprecated-declarations"
 
   dnl libgstlibav.la: libs to statically link to        
   LIBAV_LIBS="\$(top_builddir)/gst-libs/ext/libav/libavformat/libavformat.a \
                \$(top_builddir)/gst-libs/ext/libav/libavcodec/libavcodec.a \
                \$(top_builddir)/gst-libs/ext/libav/libavutil/libavutil.a"
-  dnl
-  POSTPROC_CFLAGS="-I \$(top_srcdir)/gst-libs/ext/libav/libpostproc	\
-                   -I \$(top_srcdir)/gst-libs/ext/libav/libavutil 	\
-                   -I \$(top_srcdir)/gst-libs/ext/libav/libavcodec 	\
-                   -I \$(top_srcdir)/gst-libs/ext/libav 	\
-		   -I \$(top_builddir)/gst-libs/ext/libav \
-                   -Wno-deprecated-declarations"
 
-  dnl libgstpostproc.la: libs to statically link to
-  POSTPROC_LIBS="\$(top_builddir)/gst-libs/ext/libav/libpostproc/libpostproc.a \
-  		 \$(top_builddir)/gst-libs/ext/libav/libavutil/libavutil.a"
-  				 
   dnl
-  SWSCALE_CFLAGS="-I \$(top_srcdir)/gst-libs/ext/libav/libswscale	\
-                  -I \$(top_srcdir)/gst-libs/ext/libav/libavutil 	\
-                  -I \$(top_srcdir)/gst-libs/ext/libav 	\
-		   -I \$(top_builddir)/gst-libs/ext/libav \
+  SWSCALE_CFLAGS="-I \$(top_srcdir)/gst-libs/ext/libav \
+                  -I \$(top_builddir)/gst-libs/ext/libav \
                   -Wno-deprecated-declarations"
 
   dnl libgstswscale.la: libs to statically link to
@@ -316,14 +296,13 @@ else
 
   # Enable pic and static so that we get .a files, but with PIC code.
   emblibav_configure_args="$emblibav_configure_args --disable-avserver --disable-avplay\
-        --disable-ffmpeg --disable-avprobe --enable-static --enable-pic \
+        --disable-avconv --disable-avprobe --enable-static --enable-pic \
 	--disable-encoder=flac --disable-decoder=cavs --disable-protocols --disable-devices\
 	--disable-network --disable-hwaccels --disable-filters --disable-doc\
 	--enable-optimizations"
 
   if test "x$enable_lgpl" != "xyes"; then
-    emblibav_configure_args="$emblibav_configure_args --enable-postproc \
-        --enable-gpl"
+    emblibav_configure_args="$emblibav_configure_args --enable-gpl"
   fi
 
   # if we are cross-compiling, tell libav so
@@ -396,8 +375,6 @@ fi
 AC_SUBST(LIBAV_CFLAGS)
 AC_SUBST(LIBAV_LIBS)
 AC_SUBST(LIBAV_SUBDIRS)
-AC_SUBST(POSTPROC_CFLAGS)
-AC_SUBST(POSTPROC_LIBS)
 AC_SUBST(SWSCALE_CFLAGS)
 AC_SUBST(SWSCALE_LIBS)
 AC_SUBST(WIN32_LIBS)
@@ -413,8 +390,7 @@ common/Makefile
 common/m4/Makefile
 gst-libav.spec
 ext/Makefile
-ext/ffmpeg/Makefile
-ext/libpostproc/Makefile
+ext/libav/Makefile
 ext/libswscale/Makefile
 gst-libs/Makefile
 gst-libs/ext/Makefile
