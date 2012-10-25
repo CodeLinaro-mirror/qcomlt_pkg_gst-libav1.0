@@ -1,3 +1,9 @@
+gst-libav1.0 (1.0.2-1) unstable; urgency=low
+
+  * New upstream bugfix release.
+
+ -- Sebastian Dröge <slomo@debian.org>  Thu, 25 Oct 2012 14:31:28 +0200
+
 gst-libav1.0 (1.0.1-1) unstable; urgency=low
 
   * New upstream bugfix release.
