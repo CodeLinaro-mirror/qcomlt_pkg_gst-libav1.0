@@ -1,3 +1,10 @@
+gst-libav1.0 (1.0.3-3) UNRELEASED; urgency=low
+
+  * debian/patches/02_plugin-dependencies.patch:
+    + Update for new libav sonames.
+
+ -- Sebastian Dröge <slomo@debian.org>  Tue, 18 Dec 2012 12:01:15 +0100
+
 gst-libav1.0 (1.0.3-2) experimental; urgency=low
 
   * debian/control,
