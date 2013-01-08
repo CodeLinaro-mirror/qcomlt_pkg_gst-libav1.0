@@ -1,3 +1,9 @@
+gst-libav1.0 (1.0.5-2) experimental; urgency=low
+
+  * Upload of new version using libav 9.
+
+ -- Sebastian Dröge <slomo@debian.org>  Tue, 08 Jan 2013 14:01:12 +0100
+
 gst-libav1.0 (1.0.5-1) unstable; urgency=low
 
   * New upstream bugfix release.
