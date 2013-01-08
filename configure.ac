@@ -3,7 +3,7 @@ AC_PREREQ(2.62)
 dnl initialize autoconf
 dnl when going to/from release please set the nano (fourth number) right !
 dnl releases only do Wall, cvs and prerelease does Werror too
-AC_INIT(GStreamer libav, 1.0.4,
+AC_INIT(GStreamer libav, 1.0.5,
     http://bugzilla.gnome.org/enter_bug.cgi?product=GStreamer,
     gst-libav)
 
@@ -22,7 +22,7 @@ dnl can autoconf find the source ?
 AC_CONFIG_SRCDIR([ext/libav/gstav.c])
 
 dnl define the output header for config
-AM_CONFIG_HEADER([config.h])
+AC_CONFIG_HEADERS([config.h])
 
 dnl AM_MAINTAINER_MODE only provides the option to configure to enable it
 AM_MAINTAINER_MODE([enable])
@@ -42,7 +42,7 @@ GST_API_VERSION=1.0
 AC_SUBST(GST_API_VERSION)
 
 AG_GST_LIBTOOL_PREPARE
-AS_LIBTOOL(GST, 4, 0, 4)
+AS_LIBTOOL(GST, 5, 0, 5)
 
 dnl *** required versions of GStreamer stuff ***
 GST_REQ=1.0.0
@@ -336,6 +336,26 @@ else
       WIN32_LIBS=
       ;;
   esac
+
+  if test x"$AR" != x; then
+    emblibav_configure_args="$emblibav_configure_args --ar=\\\"\\\$AR\\\""
+  fi
+
+  if test x"$AS" != x; then
+    emblibav_configure_args="$emblibav_configure_args --as=\\\"\\\$AS\\\""
+  fi
+
+  if test x"$CC" != x; then
+    emblibav_configure_args="$emblibav_configure_args --cc=\\\"\\\$CC\\\""
+  fi
+
+  if test x"$LD" != x; then
+    emblibav_configure_args="$emblibav_configure_args --ld=\\\"\\\$CC\\\""
+  fi
+
+  if test x"$NM" != x; then
+    emblibav_configure_args="$emblibav_configure_args --nm=\\\"\\\$NM\\\""
+  fi
 
   dnl checks for extra enable/disable flags
   LIBAV_OPTS="(cd $srcdir/gst-libs/ext/libav && ./configure --help)"
