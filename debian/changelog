@@ -1,6 +1,8 @@
 gst-libav1.0 (1.0.7-2) experimental; urgency=low
 
   * Upload of new version using libav 9.
+  * debian/patches/03_git-2013-04-26.patch:
+    + Update patch.
 
  -- Sebastian Dröge <slomo@debian.org>  Fri, 26 Apr 2013 15:09:18 +0200
 
