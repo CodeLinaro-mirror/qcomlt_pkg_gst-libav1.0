@@ -18,6 +18,9 @@
 /* package origin */
 #undef GST_PACKAGE_ORIGIN
 
+/* Define if static plugins should be built */
+#undef GST_PLUGIN_BUILD_STATIC
+
 /* Define to 1 if you have the <avi.h> header file. */
 #undef HAVE_AVI_H
 
