@@ -1,3 +1,12 @@
+gst-libav1.0 (1.0.7-3) UNRELEASED; urgency=low
+
+  * debian/control,
+    debian/README.Debian,
+    debian/watch:
+    + Replace all occurences of ffmpeg with libav (Closes: #707216).
+
+ -- Sebastian Dröge <slomo@debian.org>  Wed, 08 May 2013 11:55:06 +0200
+
 gst-libav1.0 (1.0.7-2) experimental; urgency=low
 
   * Upload of new version using libav 9.
