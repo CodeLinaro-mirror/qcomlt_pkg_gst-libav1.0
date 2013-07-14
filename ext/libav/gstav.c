@@ -13,8 +13,8 @@
  *
  * You should have received a copy of the GNU Library General Public
  * License along with this library; if not, write to the
- * Free Software Foundation, Inc., 59 Temple Place - Suite 330,
- * Boston, MA 02111-1307, USA.
+ * Free Software Foundation, Inc., 51 Franklin St, Fifth Floor,
+ * Boston, MA 02110-1301, USA.
  */
 
 /* First, include the header file for the plugin, to bring in the
@@ -45,7 +45,7 @@ gst_ffmpeg_avcodec_open (AVCodecContext * avctx, AVCodec * codec)
   int ret;
 
   g_static_mutex_lock (&gst_avcodec_mutex);
-  ret = avcodec_open (avctx, codec);
+  ret = avcodec_open2 (avctx, codec, NULL);
   g_static_mutex_unlock (&gst_avcodec_mutex);
 
   return ret;
@@ -69,7 +69,7 @@ gst_ffmpeg_av_find_stream_info (AVFormatContext * ic)
   int ret;
 
   g_static_mutex_lock (&gst_avcodec_mutex);
-  ret = av_find_stream_info (ic);
+  ret = avformat_find_stream_info (ic, NULL);
   g_static_mutex_unlock (&gst_avcodec_mutex);
 
   return ret;
@@ -82,9 +82,6 @@ gst_ffmpeg_log_callback (void *ptr, int level, const char *fmt, va_list vl)
   GstDebugLevel gst_level;
   gint len = strlen (fmt);
   gchar *fmt2 = NULL;
-
-  if (_shut_up_I_am_probing)
-    return;
 
   switch (level) {
     case AV_LOG_QUIET:
@@ -117,10 +114,6 @@ gst_ffmpeg_log_callback (void *ptr, int level, const char *fmt, va_list vl)
 }
 #endif
 
-#ifndef GST_DISABLE_GST_DEBUG
-gboolean _shut_up_I_am_probing = FALSE;
-#endif
-
 static gboolean
 plugin_init (GstPlugin * plugin)
 {
@@ -145,12 +138,8 @@ plugin_init (GstPlugin * plugin)
   gst_ffmpegscale_register (plugin);
 #endif
 #if 0
-  gst_ffmpegcsp_register (plugin);
   gst_ffmpegaudioresample_register (plugin);
 #endif
-
-  av_register_protocol2 (&gstreamer_protocol, sizeof (URLProtocol));
-  av_register_protocol2 (&gstpipe_protocol, sizeof (URLProtocol));
 
   /* Now we can return the pointer to the newly created Plugin object. */
   return TRUE;
