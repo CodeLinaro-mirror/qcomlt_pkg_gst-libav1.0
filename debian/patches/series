@@ -1,2 +1,3 @@
 02_plugin-dependencies.patch
+03_git-2013-04-26.patch
 99_ltmain_as-needed.patch

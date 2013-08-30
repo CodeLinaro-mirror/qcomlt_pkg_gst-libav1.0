@@ -1,3 +1,12 @@
+gst-libav1.0 (1.0.10-1) unstable; urgency=low
+
+  * New upstream bugfix release.
+  * debian/patches/03_git-2013-04-26.patch,
+    debian/control:
+    + Make it compile with libav 9.
+
+ -- Sebastian Dröge <slomo@debian.org>  Fri, 30 Aug 2013 11:01:38 +0200
+
 gst-libav1.0 (1.0.9-1) unstable; urgency=low
 
   * New upstream bugfix release.

@@ -21,9 +21,9 @@ Build-Depends: debhelper (>= 9),
                libgstreamer1.0-dev (>= 1.0.0),
                libgstreamer-plugins-base1.0-dev (>= 1.0.0),
                liborc-0.4-dev (>= 1:0.4.16),
-               libavcodec-dev (>= 4:0.7),
-               libavformat-dev (>= 4:0.7),
-               libswscale-dev (>= 4:0.7),
+               libavcodec-dev (>= 6:9),
+               libavformat-dev (>= 6:9),
+               libswscale-dev (>= 6:9),
                libbz2-dev,
                yasm
 Standards-Version: 3.9.3
