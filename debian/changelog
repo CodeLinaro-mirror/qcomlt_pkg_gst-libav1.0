@@ -1,3 +1,11 @@
+gst-libav1.0 (1.1.90-1) experimental; urgency=low
+
+  * New upstream release candidate:
+    + debian/control:
+      - Build depend on GStreamer and gst-plugins-base >= 1.1.90.
+
+ -- Sebastian Dröge <slomo@debian.org>  Thu, 19 Sep 2013 12:56:59 +0200
+
 gst-libav1.0 (1.1.4-1) experimental; urgency=low
 
   * New upstream development snapshot:
