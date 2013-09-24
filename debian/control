@@ -18,12 +18,12 @@ Build-Depends: debhelper (>= 9),
                zlib1g-dev,
                libglib2.0-dev (>= 2.32),
                pkg-config (>= 0.11.0),
-               libgstreamer1.0-dev (>= 1.0.0),
-               libgstreamer-plugins-base1.0-dev (>= 1.0.0),
+               libgstreamer1.0-dev (>= 1.1.90),
+               libgstreamer-plugins-base1.0-dev (>= 1.1.90),
                liborc-0.4-dev (>= 1:0.4.16),
-               libavcodec-dev (>= 6:9),
-               libavformat-dev (>= 6:9),
-               libswscale-dev (>= 6:9),
+               libavcodec-dev (>= 6:9~beta2),
+               libavformat-dev (>= 6:9~beta2),
+               libswscale-dev (>= 6:9~beta2),
                libbz2-dev,
                yasm
 Standards-Version: 3.9.3
@@ -41,16 +41,16 @@ XB-GStreamer-URI-Sinks: ${gstreamer:URISinks}
 XB-GStreamer-Encoders: ${gstreamer:Encoders}
 XB-GStreamer-Decoders: ${gstreamer:Decoders}
 Provides: ${gstreamer:Provides}
-Description: FFmpeg plugin for GStreamer
+Description: libav plugin for GStreamer
  This GStreamer plugin supports a large number of audio and video compression
- formats through the use of the FFmpeg library.  The plugin contains GStreamer
+ formats through the use of the libav library.  The plugin contains GStreamer
  elements for encoding 40+ formats (MPEG, DivX, MPEG4, AC3, DV, ...), decoding
  elements for decoding 90+ formats (AVI, MPEG, OGG, Matroska, ASF, ...),
  demuxing 30+ formats and colorspace conversion.
  .
- http://www.ffmpeg.org/
+ http://www.libav.org/
  http://gstreamer.freedesktop.org/
- http://gstreamer.freedesktop.org/modules/gst-ffmpeg.html
+ http://gstreamer.freedesktop.org/modules/gst-libav.html
 
 Package: gstreamer1.0-libav-dbg
 Architecture: any
@@ -67,16 +67,16 @@ XB-GStreamer-URI-Sinks: ${gstreamer:URISinks}
 XB-GStreamer-Encoders: ${gstreamer:Encoders}
 XB-GStreamer-Decoders: ${gstreamer:Decoders}
 Provides: ${gstreamer:Provides}
-Description: FFmpeg plugin for GStreamer (debug symbols)
+Description: libav plugin for GStreamer (debug symbols)
  This GStreamer plugin supports a large number of audio and video compression
- formats through the use of the FFmpeg library.  The plugin contains GStreamer
+ formats through the use of the libav library.  The plugin contains GStreamer
  elements for encoding 40+ formats (MPEG, DivX, MPEG4, AC3, DV, ...), decoding
  elements for decoding 90+ formats (AVI, MPEG, OGG, Matroska, ASF, ...),
  demuxing 30+ formats and colorspace conversion.
  .
- http://www.ffmpeg.org/
+ http://www.libav.org/
  http://gstreamer.freedesktop.org/
- http://gstreamer.freedesktop.org/modules/gst-ffmpeg.html
+ http://gstreamer.freedesktop.org/modules/gst-libav.html
  .
  This package contains unstripped shared libraries. It is provided primarily
  to provide a backtrace with names in a debugger, this makes it somewhat

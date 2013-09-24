@@ -6,6 +6,9 @@
 /* Disable Orc */
 #undef DISABLE_ORC
 
+/* Defined if gcov is enabled to force a rebuild due to config.h changing */
+#undef GST_GCOV_ENABLED
+
 /* Default errorlevel to use */
 #undef GST_LEVEL_DEFAULT
 
@@ -117,9 +120,6 @@
 /* Define to the sub-directory in which libtool stores uninstalled libraries.
    */
 #undef LT_OBJDIR
-
-/* Define to 1 if your C compiler doesn't accept -c and -o together. */
-#undef NO_MINUS_C_MINUS_O
 
 /* Name of package */
 #undef PACKAGE

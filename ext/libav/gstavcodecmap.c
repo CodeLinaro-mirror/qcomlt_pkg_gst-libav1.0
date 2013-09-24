@@ -15,8 +15,8 @@
  *
  * You should have received a copy of the GNU Library General Public
  * License along with this library; if not, write to the
- * Free Software Foundation, Inc., 59 Temple Place - Suite 330,
- * Boston, MA 02111-1307, USA.
+ * Free Software Foundation, Inc., 51 Franklin St, Fifth Floor,
+ * Boston, MA 02110-1301, USA.
  */
 
 #ifdef HAVE_CONFIG_H
@@ -27,6 +27,7 @@
 
 #include <gst/gst.h>
 #include <libavcodec/avcodec.h>
+#include <libavutil/channel_layout.h>
 
 #include "gstav.h"
 #include "gstavcodecmap.h"
@@ -35,44 +36,6 @@
 #include <gst/audio/audio.h>
 #include <gst/pbutils/codec-utils.h>
 
-/*
- * Read a palette from a caps.
- */
-
-static void
-gst_ffmpeg_get_palette (const GstCaps * caps, AVCodecContext * context)
-{
-  GstStructure *str = gst_caps_get_structure (caps, 0);
-  const GValue *palette_v;
-  GstBuffer *palette;
-
-  /* do we have a palette? */
-  if ((palette_v = gst_structure_get_value (str, "palette_data")) && context) {
-    palette = gst_value_get_buffer (palette_v);
-    GST_DEBUG ("got palette data %p", palette);
-    if (gst_buffer_get_size (palette) >= AVPALETTE_SIZE) {
-      if (context->palctrl)
-        av_free (context->palctrl);
-      context->palctrl = av_malloc (sizeof (AVPaletteControl));
-      context->palctrl->palette_changed = 1;
-      gst_buffer_extract (palette, 0, context->palctrl->palette,
-          AVPALETTE_SIZE);
-      GST_DEBUG ("extracted palette data");
-    }
-  }
-}
-
-static void
-gst_ffmpeg_set_palette (GstCaps * caps, AVCodecContext * context)
-{
-  if (context->palctrl) {
-    GstBuffer *palette = gst_buffer_new_and_alloc (AVPALETTE_SIZE);
-
-    gst_buffer_fill (palette, 0, context->palctrl->palette, AVPALETTE_SIZE);
-    gst_caps_set_simple (caps, "palette_data", GST_TYPE_BUFFER, palette, NULL);
-  }
-}
-
 /* IMPORTANT: Keep this sorted by the ffmpeg channel masks */
 static const struct
 {
@@ -80,34 +43,60 @@ static const struct
   GstAudioChannelPosition gst;
 } _ff_to_gst_layout[] = {
   {
-  CH_FRONT_LEFT, GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT}, {
-  CH_FRONT_RIGHT, GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT}, {
-  CH_FRONT_CENTER, GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER}, {
-  CH_LOW_FREQUENCY, GST_AUDIO_CHANNEL_POSITION_LFE1}, {
-  CH_BACK_LEFT, GST_AUDIO_CHANNEL_POSITION_REAR_LEFT}, {
-  CH_BACK_RIGHT, GST_AUDIO_CHANNEL_POSITION_REAR_RIGHT}, {
-  CH_FRONT_LEFT_OF_CENTER, GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT_OF_CENTER}, {
-  CH_FRONT_RIGHT_OF_CENTER, GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT_OF_CENTER}, {
-  CH_BACK_CENTER, GST_AUDIO_CHANNEL_POSITION_REAR_CENTER}, {
-  CH_SIDE_LEFT, GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT}, {
-  CH_SIDE_RIGHT, GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT}, {
-  CH_TOP_CENTER, GST_AUDIO_CHANNEL_POSITION_TOP_CENTER}, {
-  CH_TOP_FRONT_LEFT, GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT}, {
-  CH_TOP_FRONT_CENTER, GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_CENTER}, {
-  CH_TOP_FRONT_RIGHT, GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_RIGHT}, {
-  CH_TOP_BACK_LEFT, GST_AUDIO_CHANNEL_POSITION_TOP_REAR_LEFT}, {
-  CH_TOP_BACK_CENTER, GST_AUDIO_CHANNEL_POSITION_TOP_REAR_CENTER}, {
-  CH_TOP_BACK_RIGHT, GST_AUDIO_CHANNEL_POSITION_TOP_REAR_RIGHT}, {
-  CH_STEREO_LEFT, GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT}, {
-  CH_STEREO_RIGHT, GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT}
+  AV_CH_FRONT_LEFT, GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT}, {
+  AV_CH_FRONT_RIGHT, GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT}, {
+  AV_CH_FRONT_CENTER, GST_AUDIO_CHANNEL_POSITION_FRONT_CENTER}, {
+  AV_CH_LOW_FREQUENCY, GST_AUDIO_CHANNEL_POSITION_LFE1}, {
+  AV_CH_BACK_LEFT, GST_AUDIO_CHANNEL_POSITION_REAR_LEFT}, {
+  AV_CH_BACK_RIGHT, GST_AUDIO_CHANNEL_POSITION_REAR_RIGHT}, {
+  AV_CH_FRONT_LEFT_OF_CENTER, GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT_OF_CENTER}, {
+  AV_CH_FRONT_RIGHT_OF_CENTER,
+        GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT_OF_CENTER}, {
+  AV_CH_BACK_CENTER, GST_AUDIO_CHANNEL_POSITION_REAR_CENTER}, {
+  AV_CH_SIDE_LEFT, GST_AUDIO_CHANNEL_POSITION_SIDE_LEFT}, {
+  AV_CH_SIDE_RIGHT, GST_AUDIO_CHANNEL_POSITION_SIDE_RIGHT}, {
+  AV_CH_TOP_CENTER, GST_AUDIO_CHANNEL_POSITION_TOP_CENTER}, {
+  AV_CH_TOP_FRONT_LEFT, GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_LEFT}, {
+  AV_CH_TOP_FRONT_CENTER, GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_CENTER}, {
+  AV_CH_TOP_FRONT_RIGHT, GST_AUDIO_CHANNEL_POSITION_TOP_FRONT_RIGHT}, {
+  AV_CH_TOP_BACK_LEFT, GST_AUDIO_CHANNEL_POSITION_TOP_REAR_LEFT}, {
+  AV_CH_TOP_BACK_CENTER, GST_AUDIO_CHANNEL_POSITION_TOP_REAR_CENTER}, {
+  AV_CH_TOP_BACK_RIGHT, GST_AUDIO_CHANNEL_POSITION_TOP_REAR_RIGHT}, {
+  AV_CH_STEREO_LEFT, GST_AUDIO_CHANNEL_POSITION_FRONT_LEFT}, {
+  AV_CH_STEREO_RIGHT, GST_AUDIO_CHANNEL_POSITION_FRONT_RIGHT}
 };
 
+static guint64
+gst_ffmpeg_channel_positions_to_layout (GstAudioChannelPosition * pos,
+    gint channels)
+{
+  gint i, j;
+  guint64 ret = 0;
+  gint channels_found = 0;
+
+  if (!pos)
+    return 0;
+
+  for (i = 0; i < channels; i++) {
+    for (j = 0; j < G_N_ELEMENTS (_ff_to_gst_layout); j++) {
+      if (_ff_to_gst_layout[j].gst == pos[i]) {
+        ret |= _ff_to_gst_layout[j].ff;
+        channels_found++;
+        break;
+      }
+    }
+  }
+
+  if (channels_found != channels)
+    return 0;
+  return ret;
+}
+
 gboolean
-gst_ffmpeg_channel_layout_to_gst (AVCodecContext * context,
+gst_ffmpeg_channel_layout_to_gst (guint64 channel_layout, gint channels,
     GstAudioChannelPosition * pos)
 {
-  guint nchannels = 0, channels = context->channels;
-  guint64 channel_layout = context->channel_layout;
+  guint nchannels = 0;
   gboolean none_layout = FALSE;
 
   if (channel_layout == 0) {
@@ -170,6 +159,52 @@ gst_ffmpeg_channel_layout_to_gst (AVCodecContext * context,
   return TRUE;
 }
 
+static void
+gst_ffmpeg_video_set_pix_fmts (GstCaps * caps, const enum AVPixelFormat *fmts)
+{
+  GValue va = { 0, };
+  GValue v = { 0, };
+  GstVideoFormat format;
+
+  if (!fmts || fmts[0] == -1) {
+    gint i;
+
+    g_value_init (&va, GST_TYPE_LIST);
+    g_value_init (&v, G_TYPE_STRING);
+    for (i = 0; i <= PIX_FMT_NB; i++) {
+      format = gst_ffmpeg_pixfmt_to_videoformat (i);
+      if (format == GST_VIDEO_FORMAT_UNKNOWN)
+        continue;
+      g_value_set_string (&v, gst_video_format_to_string (format));
+      gst_value_list_append_value (&va, &v);
+    }
+    gst_caps_set_value (caps, "format", &va);
+    g_value_unset (&v);
+    g_value_unset (&va);
+    return;
+  }
+
+  /* Only a single format */
+  g_value_init (&va, GST_TYPE_LIST);
+  g_value_init (&v, G_TYPE_STRING);
+  while (*fmts != -1) {
+    format = gst_ffmpeg_pixfmt_to_videoformat (*fmts);
+    if (format != GST_VIDEO_FORMAT_UNKNOWN) {
+      g_value_set_string (&v, gst_video_format_to_string (format));
+      gst_value_list_append_value (&va, &v);
+    }
+    fmts++;
+  }
+  if (gst_value_list_get_size (&va) == 1) {
+    /* The single value is still in v */
+    gst_caps_set_value (caps, "format", &v);
+  } else if (gst_value_list_get_size (&va) > 1) {
+    gst_caps_set_value (caps, "format", &va);
+  }
+  g_value_unset (&v);
+  g_value_unset (&va);
+}
+
 /* this macro makes a caps width fixed or unfixed width/height
  * properties depending on whether we've got a context.
  *
@@ -179,10 +214,10 @@ gst_ffmpeg_channel_layout_to_gst (AVCodecContext * context,
  * but I'm too lazy today. Maybe later.
  */
 static GstCaps *
-gst_ff_vid_caps_new (AVCodecContext * context, enum CodecID codec_id,
-    gboolean encode, const char *mimetype, const char *fieldname, ...)
+gst_ff_vid_caps_new (AVCodecContext * context, AVCodec * codec,
+    enum CodecID codec_id, gboolean encode, const char *mimetype,
+    const char *fieldname, ...)
 {
-  GstStructure *structure = NULL;
   GstCaps *caps = NULL;
   va_list var_args;
   gint i;
@@ -215,7 +250,7 @@ gst_ff_vid_caps_new (AVCodecContext * context, enum CodecID codec_id,
   } else if (encode) {
     /* so we are after restricted caps in this case */
     switch (codec_id) {
-      case CODEC_ID_H261:
+      case AV_CODEC_ID_H261:
       {
         caps = gst_caps_new_simple (mimetype,
             "width", G_TYPE_INT, 352,
@@ -227,7 +262,7 @@ gst_ff_vid_caps_new (AVCodecContext * context, enum CodecID codec_id,
                 "framerate", GST_TYPE_FRACTION_RANGE, 0, 1, G_MAXINT, 1, NULL));
         break;
       }
-      case CODEC_ID_H263:
+      case AV_CODEC_ID_H263:
       {
         /* 128x96, 176x144, 352x288, 704x576, and 1408x1152. slightly reordered
          * because we want automatic negotiation to go as close to 320x240 as
@@ -248,40 +283,66 @@ gst_ff_vid_caps_new (AVCodecContext * context, enum CodecID codec_id,
         }
         break;
       }
-      case CODEC_ID_DVVIDEO:
+      case AV_CODEC_ID_DVVIDEO:
       {
         static struct
         {
-          guint32 csp;
+          const gchar *csp;
           gint width, height;
           gint par_n, par_d;
           gint framerate_n, framerate_d;
         } profiles[] = {
           {
-          GST_MAKE_FOURCC ('Y', '4', '1', 'B'), 720, 480, 10, 11, 30000, 1001}, {
-          GST_MAKE_FOURCC ('Y', '4', '1', 'B'), 720, 480, 40, 33, 30000, 1001}, {
-          GST_MAKE_FOURCC ('I', '4', '2', '0'), 720, 576, 59, 54, 25, 1}, {
-          GST_MAKE_FOURCC ('I', '4', '2', '0'), 720, 576, 118, 81, 25, 1}, {
-          GST_MAKE_FOURCC ('Y', '4', '1', 'B'), 720, 576, 59, 54, 25, 1}, {
-          GST_MAKE_FOURCC ('Y', '4', '1', 'B'), 720, 576, 118, 81, 25, 1}
-        };
+          "Y41B", 720, 480, 8, 9, 30000, 1001}, {
+          "Y41B", 720, 480, 32, 27, 30000, 1001}, {
+          "Y42B", 720, 480, 8, 9, 30000, 1001}, {
+          "Y42B", 720, 480, 32, 27, 30000, 1001}, {
+          "I420", 720, 576, 16, 15, 25, 1}, {
+          "I420", 720, 576, 64, 45, 25, 1}, {
+          "Y41B", 720, 576, 16, 15, 25, 1}, {
+          "Y41B", 720, 576, 64, 45, 25, 1}, {
+          "Y42B", 720, 576, 16, 15, 25, 1}, {
+          "Y42B", 720, 576, 64, 45, 25, 1}, {
+          "Y42B", 1280, 1080, 1, 1, 30000, 1001}, {
+          "Y42B", 1280, 1080, 3, 2, 30000, 1001}, {
+          "Y42B", 1440, 1080, 1, 1, 25, 1}, {
+          "Y42B", 1440, 1080, 4, 3, 25, 1}, {
+          "Y42B", 960, 720, 1, 1, 60000, 1001}, {
+          "Y42B", 960, 720, 4, 3, 60000, 1001}, {
+          "Y42B", 960, 720, 1, 1, 50, 1}, {
+        "Y42B", 960, 720, 4, 3, 50, 1},};
         GstCaps *temp;
         gint n_sizes = G_N_ELEMENTS (profiles);
 
-        caps = gst_caps_new_empty ();
-        for (i = 0; i < n_sizes; i++) {
-          temp = gst_caps_new_simple (mimetype,
-              "width", G_TYPE_INT, profiles[i].width,
-              "height", G_TYPE_INT, profiles[i].height,
-              "framerate", GST_TYPE_FRACTION, profiles[i].framerate_n,
-              profiles[i].framerate_d, "pixel-aspect-ratio", GST_TYPE_FRACTION,
-              profiles[i].par_n, profiles[i].par_d, NULL);
+        if (strcmp (mimetype, "video/x-raw") == 0) {
+          caps = gst_caps_new_empty ();
+          for (i = 0; i < n_sizes; i++) {
+            temp = gst_caps_new_simple (mimetype,
+                "format", G_TYPE_STRING, profiles[i].csp,
+                "width", G_TYPE_INT, profiles[i].width,
+                "height", G_TYPE_INT, profiles[i].height,
+                "framerate", GST_TYPE_FRACTION, profiles[i].framerate_n,
+                profiles[i].framerate_d, "pixel-aspect-ratio",
+                GST_TYPE_FRACTION, profiles[i].par_n, profiles[i].par_d, NULL);
 
-          gst_caps_append (caps, temp);
+            gst_caps_append (caps, temp);
+          }
+        } else {
+          caps = gst_caps_new_empty ();
+          for (i = 0; i < n_sizes; i++) {
+            temp = gst_caps_new_simple (mimetype,
+                "width", G_TYPE_INT, profiles[i].width,
+                "height", G_TYPE_INT, profiles[i].height,
+                "framerate", GST_TYPE_FRACTION, profiles[i].framerate_n,
+                profiles[i].framerate_d, "pixel-aspect-ratio",
+                GST_TYPE_FRACTION, profiles[i].par_n, profiles[i].par_d, NULL);
+
+            gst_caps_append (caps, temp);
+          }
         }
         break;
       }
-      case CODEC_ID_DNXHD:
+      case AV_CODEC_ID_DNXHD:
       {
         caps = gst_caps_new_simple (mimetype,
             "width", G_TYPE_INT, 1920,
@@ -294,7 +355,40 @@ gst_ff_vid_caps_new (AVCodecContext * context, enum CodecID codec_id,
         break;
       }
       default:
+      {
+        if (codec && codec->supported_framerates
+            && codec->supported_framerates[0].num != 0
+            && codec->supported_framerates[0].den != 0) {
+          GValue va = { 0, };
+          GValue v = { 0, };
+          const AVRational *rates = codec->supported_framerates;
+
+          if (rates[1].num == 0 && rates[1].den == 0) {
+            caps =
+                gst_caps_new_simple (mimetype, "framerate", GST_TYPE_FRACTION,
+                rates[0].num, rates[0].den, NULL);
+          } else {
+            g_value_init (&va, GST_TYPE_LIST);
+            g_value_init (&v, GST_TYPE_FRACTION);
+
+            while (rates->num != 0 && rates->den != 0) {
+              gst_value_set_fraction (&v, rates->num, rates->den);
+              gst_value_list_append_value (&va, &v);
+              rates++;
+            }
+
+            caps = gst_caps_new_simple (mimetype, NULL, NULL, NULL);
+            gst_caps_set_value (caps, "framerate", &va);
+            g_value_unset (&va);
+            g_value_unset (&v);
+          }
+
+        } else {
+          caps = gst_caps_new_empty_simple (mimetype);
+        }
+
         break;
+      }
     }
   }
 
@@ -302,27 +396,84 @@ gst_ff_vid_caps_new (AVCodecContext * context, enum CodecID codec_id,
    * default unfixed setting */
   if (!caps) {
     GST_DEBUG ("Creating default caps");
-    caps = gst_caps_new_simple (mimetype, NULL, NULL, NULL);
+    caps = gst_caps_new_empty_simple (mimetype);
   }
 
-  for (i = 0; i < gst_caps_get_size (caps); i++) {
-    va_start (var_args, fieldname);
-    structure = gst_caps_get_structure (caps, i);
-    gst_structure_set_valist (structure, fieldname, var_args);
-    va_end (var_args);
-  }
+  va_start (var_args, fieldname);
+  gst_caps_set_simple_valist (caps, fieldname, var_args);
+  va_end (var_args);
 
   return caps;
+}
+
+static gint
+get_nbits_set (guint64 n)
+{
+  gint i, x;
+
+  x = 0;
+  for (i = 0; i < 64; i++) {
+    if ((n & (G_GUINT64_CONSTANT (1) << i)))
+      x++;
+  }
+
+  return x;
+}
+
+static void
+gst_ffmpeg_audio_set_sample_fmts (GstCaps * caps,
+    const enum AVSampleFormat *fmts)
+{
+  GValue va = { 0, };
+  GValue v = { 0, };
+  GstAudioFormat format;
+
+  if (!fmts || fmts[0] == -1) {
+    gint i;
+
+    g_value_init (&va, GST_TYPE_LIST);
+    g_value_init (&v, G_TYPE_STRING);
+    for (i = 0; i <= AV_SAMPLE_FMT_DBL; i++) {
+      format = gst_ffmpeg_smpfmt_to_audioformat (i);
+      if (format == GST_AUDIO_FORMAT_UNKNOWN)
+        continue;
+      g_value_set_string (&v, gst_audio_format_to_string (format));
+      gst_value_list_append_value (&va, &v);
+    }
+    gst_caps_set_value (caps, "format", &va);
+    g_value_unset (&v);
+    g_value_unset (&va);
+    return;
+  }
+
+  g_value_init (&va, GST_TYPE_LIST);
+  g_value_init (&v, G_TYPE_STRING);
+  while (*fmts != -1) {
+    format = gst_ffmpeg_smpfmt_to_audioformat (*fmts);
+    if (format != GST_AUDIO_FORMAT_UNKNOWN) {
+      g_value_set_string (&v, gst_audio_format_to_string (format));
+      gst_value_list_append_value (&va, &v);
+    }
+    fmts++;
+  }
+  if (gst_value_list_get_size (&va) == 1) {
+    /* The single value is still in v */
+    gst_caps_set_value (caps, "format", &v);
+  } else if (gst_value_list_get_size (&va) > 1) {
+    gst_caps_set_value (caps, "format", &va);
+  }
+  g_value_unset (&v);
+  g_value_unset (&va);
 }
 
 /* same for audio - now with channels/sample rate
  */
 static GstCaps *
-gst_ff_aud_caps_new (AVCodecContext * context, enum CodecID codec_id,
-    gboolean encode, const char *mimetype, const char *fieldname, ...)
+gst_ff_aud_caps_new (AVCodecContext * context, AVCodec * codec,
+    enum CodecID codec_id, gboolean encode, const char *mimetype,
+    const char *fieldname, ...)
 {
   GstCaps *caps = NULL;
-  GstStructure *structure = NULL;
   gint i;
   va_list var_args;
 
@@ -334,7 +485,8 @@ gst_ff_aud_caps_new (AVCodecContext * context, enum CodecID codec_id,
         "rate", G_TYPE_INT, context->sample_rate,
         "channels", G_TYPE_INT, context->channels, NULL);
 
-    if (gst_ffmpeg_channel_layout_to_gst (context, pos)) {
+    if (gst_ffmpeg_channel_layout_to_gst (context->channel_layout,
+            context->channels, pos)) {
       guint64 mask;
 
       if (gst_audio_channel_positions_to_mask (pos, context->channels, FALSE,
@@ -350,12 +502,12 @@ gst_ff_aud_caps_new (AVCodecContext * context, enum CodecID codec_id,
 
     /* so we must be after restricted caps in this case */
     switch (codec_id) {
-      case CODEC_ID_AAC:
-      case CODEC_ID_AAC_LATM:
-      case CODEC_ID_DTS:
+      case AV_CODEC_ID_AAC:
+      case AV_CODEC_ID_AAC_LATM:
+      case AV_CODEC_ID_DTS:
         maxchannels = 6;
         break;
-      case CODEC_ID_MP2:
+      case AV_CODEC_ID_MP2:
       {
         const static gint l_rates[] =
             { 48000, 44100, 32000, 24000, 22050, 16000 };
@@ -363,8 +515,8 @@ gst_ff_aud_caps_new (AVCodecContext * context, enum CodecID codec_id,
         rates = l_rates;
         break;
       }
-      case CODEC_ID_EAC3:
-      case CODEC_ID_AC3:
+      case AV_CODEC_ID_EAC3:
+      case AV_CODEC_ID_AC3:
       {
         const static gint l_rates[] = { 48000, 44100, 32000 };
         maxchannels = 6;
@@ -372,7 +524,7 @@ gst_ff_aud_caps_new (AVCodecContext * context, enum CodecID codec_id,
         rates = l_rates;
         break;
       }
-      case CODEC_ID_ADPCM_G722:
+      case AV_CODEC_ID_ADPCM_G722:
       {
         const static gint l_rates[] = { 16000 };
         n_rates = G_N_ELEMENTS (l_rates);
@@ -380,7 +532,7 @@ gst_ff_aud_caps_new (AVCodecContext * context, enum CodecID codec_id,
         maxchannels = 1;
         break;
       }
-      case CODEC_ID_ADPCM_G726:
+      case AV_CODEC_ID_ADPCM_G726:
       {
         const static gint l_rates[] = { 8000 };
         n_rates = G_N_ELEMENTS (l_rates);
@@ -388,21 +540,21 @@ gst_ff_aud_caps_new (AVCodecContext * context, enum CodecID codec_id,
         maxchannels = 1;
         break;
       }
-      case CODEC_ID_ADPCM_SWF:
+      case AV_CODEC_ID_ADPCM_SWF:
       {
         const static gint l_rates[] = { 11025, 22050, 44100 };
         n_rates = G_N_ELEMENTS (l_rates);
         rates = l_rates;
         break;
       }
-      case CODEC_ID_ROQ_DPCM:
+      case AV_CODEC_ID_ROQ_DPCM:
       {
         const static gint l_rates[] = { 22050 };
         n_rates = G_N_ELEMENTS (l_rates);
         rates = l_rates;
         break;
       }
-      case CODEC_ID_AMR_NB:
+      case AV_CODEC_ID_AMR_NB:
       {
         const static gint l_rates[] = { 8000 };
         maxchannels = 1;
@@ -410,7 +562,7 @@ gst_ff_aud_caps_new (AVCodecContext * context, enum CodecID codec_id,
         rates = l_rates;
         break;
       }
-      case CODEC_ID_AMR_WB:
+      case AV_CODEC_ID_AMR_WB:
       {
         const static gint l_rates[] = { 16000 };
         maxchannels = 1;
@@ -422,31 +574,52 @@ gst_ff_aud_caps_new (AVCodecContext * context, enum CodecID codec_id,
         break;
     }
 
-    /* TODO: handle context->channel_layouts here to set
-     * the list of channel layouts supported by the encoder.
-     * Unfortunately no encoder uses this yet....
-     */
     /* regardless of encode/decode, open up channels if applicable */
     /* Until decoders/encoders expose the maximum number of channels
      * they support, we whitelist them here. */
     switch (codec_id) {
-      case CODEC_ID_WMAPRO:
-      case CODEC_ID_TRUEHD:
+      case AV_CODEC_ID_WMAPRO:
+      case AV_CODEC_ID_TRUEHD:
         maxchannels = 8;
         break;
       default:
         break;
     }
 
-    if (maxchannels == 1)
-      caps = gst_caps_new_simple (mimetype,
-          "channels", G_TYPE_INT, maxchannels, NULL);
-    else
-      caps = gst_caps_new_simple (mimetype,
-          "channels", GST_TYPE_INT_RANGE, 1, maxchannels, NULL);
+    if (codec && codec->channel_layouts) {
+      const uint64_t *layouts = codec->channel_layouts;
+      GstAudioChannelPosition pos[64];
+
+      caps = gst_caps_new_empty ();
+      while (*layouts) {
+        gint nbits_set = get_nbits_set (*layouts);
+
+        if (gst_ffmpeg_channel_layout_to_gst (*layouts, nbits_set, pos)) {
+          guint64 mask;
+
+          if (gst_audio_channel_positions_to_mask (pos, nbits_set, FALSE,
+                  &mask)) {
+            GstCaps *tmp =
+                gst_caps_new_simple (mimetype, "channel-mask", GST_TYPE_BITMASK,
+                mask,
+                "channels", G_TYPE_INT, nbits_set, NULL);
+
+            gst_caps_append (caps, tmp);
+          }
+        }
+        layouts++;
+      }
+    } else {
+      if (maxchannels == 1)
+        caps = gst_caps_new_simple (mimetype,
+            "channels", G_TYPE_INT, maxchannels, NULL);
+      else
+        caps = gst_caps_new_simple (mimetype,
+            "channels", GST_TYPE_INT_RANGE, 1, maxchannels, NULL);
+    }
+
     if (n_rates) {
       GValue list = { 0, };
-      GstStructure *structure;
 
       g_value_init (&list, GST_TYPE_LIST);
       for (i = 0; i < n_rates; i++) {
@@ -457,21 +630,41 @@ gst_ff_aud_caps_new (AVCodecContext * context, enum CodecID codec_id,
         gst_value_list_append_value (&list, &v);
         g_value_unset (&v);
       }
-      structure = gst_caps_get_structure (caps, 0);
-      gst_structure_set_value (structure, "rate", &list);
+      gst_caps_set_value (caps, "rate", &list);
       g_value_unset (&list);
-    } else
+    } else if (codec && codec->supported_samplerates
+        && codec->supported_samplerates[0]) {
+      GValue va = { 0, };
+      GValue v = { 0, };
+
+      if (!codec->supported_samplerates[1]) {
+        gst_caps_set_simple (caps, "rate", G_TYPE_INT,
+            codec->supported_samplerates[0], NULL);
+      } else {
+        const int *rates = codec->supported_samplerates;
+
+        g_value_init (&va, GST_TYPE_LIST);
+        g_value_init (&v, G_TYPE_INT);
+
+        while (*rates) {
+          g_value_set_int (&v, *rates);
+          gst_value_list_append_value (&va, &v);
+          rates++;
+        }
+        gst_caps_set_value (caps, "rate", &va);
+        g_value_unset (&va);
+        g_value_unset (&v);
+      }
+    } else {
       gst_caps_set_simple (caps, "rate", GST_TYPE_INT_RANGE, 4000, 96000, NULL);
+    }
   } else {
     caps = gst_caps_new_empty_simple (mimetype);
   }
 
-  for (i = 0; i < gst_caps_get_size (caps); i++) {
-    va_start (var_args, fieldname);
-    structure = gst_caps_get_structure (caps, i);
-    gst_structure_set_valist (structure, fieldname, var_args);
-    va_end (var_args);
-  }
+  va_start (var_args, fieldname);
+  gst_caps_set_simple_valist (caps, fieldname, var_args);
+  va_end (var_args);
 
   return caps;
 }
@@ -502,19 +695,20 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
   GST_LOG ("codec_id:%d, context:%p, encode:%d", codec_id, context, encode);
 
   switch (codec_id) {
-    case CODEC_ID_MPEG1VIDEO:
+    case AV_CODEC_ID_MPEG1VIDEO:
       /* FIXME: bitrate */
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/mpeg",
+      caps = gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/mpeg",
           "mpegversion", G_TYPE_INT, 1,
           "systemstream", G_TYPE_BOOLEAN, FALSE, NULL);
       break;
 
-    case CODEC_ID_MPEG2VIDEO:
+    case AV_CODEC_ID_MPEG2VIDEO:
       if (encode) {
         /* FIXME: bitrate */
-        caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/mpeg",
-            "mpegversion", G_TYPE_INT, 2,
-            "systemstream", G_TYPE_BOOLEAN, FALSE, NULL);
+        caps =
+            gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/mpeg",
+            "mpegversion", G_TYPE_INT, 2, "systemstream", G_TYPE_BOOLEAN, FALSE,
+            NULL);
       } else {
         /* decode both MPEG-1 and MPEG-2; width/height/fps are all in
          * the MPEG video stream headers, so may be omitted from caps. */
@@ -524,29 +718,31 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       }
       break;
 
-    case CODEC_ID_MPEG2VIDEO_XVMC:
+    case AV_CODEC_ID_MPEG2VIDEO_XVMC:
       /* this is a special ID - don't need it in GStreamer, I think */
       break;
 
-    case CODEC_ID_H263:
+    case AV_CODEC_ID_H263:
       if (encode) {
-        caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-h263",
-            "variant", G_TYPE_STRING, "itu",
-            "h263version", G_TYPE_STRING, "h263", NULL);
+        caps =
+            gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+            "video/x-h263", "variant", G_TYPE_STRING, "itu", "h263version",
+            G_TYPE_STRING, "h263", NULL);
       } else {
         /* don't pass codec_id, we can decode other variants with the H263
          * decoder that don't have specific size requirements
          */
         caps =
-            gst_ff_vid_caps_new (context, CODEC_ID_NONE, encode, "video/x-h263",
-            "variant", G_TYPE_STRING, "itu", NULL);
+            gst_ff_vid_caps_new (context, NULL, AV_CODEC_ID_NONE, encode,
+            "video/x-h263", "variant", G_TYPE_STRING, "itu", NULL);
       }
       break;
 
-    case CODEC_ID_H263P:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-h263",
-          "variant", G_TYPE_STRING, "itu",
-          "h263version", G_TYPE_STRING, "h263p", NULL);
+    case AV_CODEC_ID_H263P:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-h263",
+          "variant", G_TYPE_STRING, "itu", "h263version", G_TYPE_STRING,
+          "h263p", NULL);
       if (encode && context) {
 
         gst_caps_set_simple (caps,
@@ -558,32 +754,33 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       }
       break;
 
-    case CODEC_ID_H263I:
+    case AV_CODEC_ID_H263I:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-intel-h263",
-          "variant", G_TYPE_STRING, "intel", NULL);
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-intel-h263", "variant", G_TYPE_STRING, "intel", NULL);
       break;
 
-    case CODEC_ID_H261:
+    case AV_CODEC_ID_H261:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-h261", NULL);
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-h261",
+          NULL);
       break;
 
-    case CODEC_ID_RV10:
-    case CODEC_ID_RV20:
-    case CODEC_ID_RV30:
-    case CODEC_ID_RV40:
+    case AV_CODEC_ID_RV10:
+    case AV_CODEC_ID_RV20:
+    case AV_CODEC_ID_RV30:
+    case AV_CODEC_ID_RV40:
     {
       gint version;
 
       switch (codec_id) {
-        case CODEC_ID_RV40:
+        case AV_CODEC_ID_RV40:
           version = 4;
           break;
-        case CODEC_ID_RV30:
+        case AV_CODEC_ID_RV30:
           version = 3;
           break;
-        case CODEC_ID_RV20:
+        case AV_CODEC_ID_RV20:
           version = 2;
           break;
         default:
@@ -593,9 +790,8 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
 
       /* FIXME: context->sub_id must be filled in during decoding */
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode,
-          "video/x-pn-realvideo", "systemstream", G_TYPE_BOOLEAN, FALSE,
-          "rmversion", G_TYPE_INT, version, NULL);
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-pn-realvideo", "rmversion", G_TYPE_INT, version, NULL);
       if (context) {
         gst_caps_set_simple (caps, "format", G_TYPE_INT, context->sub_id, NULL);
         if (context->extradata_size >= 8) {
@@ -607,22 +803,23 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
     }
       break;
 
-    case CODEC_ID_MP1:
+    case AV_CODEC_ID_MP1:
       /* FIXME: bitrate */
-      caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/mpeg",
+      caps = gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/mpeg",
           "mpegversion", G_TYPE_INT, 1, "layer", G_TYPE_INT, 1, NULL);
       break;
 
-    case CODEC_ID_MP2:
+    case AV_CODEC_ID_MP2:
       /* FIXME: bitrate */
-      caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/mpeg",
+      caps = gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/mpeg",
           "mpegversion", G_TYPE_INT, 1, "layer", G_TYPE_INT, 2, NULL);
       break;
 
-    case CODEC_ID_MP3:
+    case AV_CODEC_ID_MP3:
       if (encode) {
         /* FIXME: bitrate */
-        caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/mpeg",
+        caps =
+            gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/mpeg",
             "mpegversion", G_TYPE_INT, 1, "layer", G_TYPE_INT, 3, NULL);
       } else {
         /* Decodes MPEG-1 layer 1/2/3. Samplerate, channels et al are
@@ -633,58 +830,61 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       }
       break;
 
-    case CODEC_ID_MUSEPACK7:
+    case AV_CODEC_ID_MUSEPACK7:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode,
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode,
           "audio/x-ffmpeg-parsed-musepack", "streamversion", G_TYPE_INT, 7,
           NULL);
       break;
 
-    case CODEC_ID_MUSEPACK8:
+    case AV_CODEC_ID_MUSEPACK8:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode,
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode,
           "audio/x-ffmpeg-parsed-musepack", "streamversion", G_TYPE_INT, 8,
           NULL);
       break;
 
-    case CODEC_ID_AC3:
+    case AV_CODEC_ID_AC3:
       /* FIXME: bitrate */
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-ac3", NULL);
-      break;
-
-    case CODEC_ID_EAC3:
-      /* FIXME: bitrate */
-      caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-eac3", NULL);
-      break;
-
-    case CODEC_ID_TRUEHD:
-      caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-true-hd",
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-ac3",
           NULL);
       break;
 
-    case CODEC_ID_ATRAC1:
+    case AV_CODEC_ID_EAC3:
+      /* FIXME: bitrate */
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode,
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-eac3",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_TRUEHD:
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode,
+          "audio/x-true-hd", NULL);
+      break;
+
+    case AV_CODEC_ID_ATRAC1:
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode,
           "audio/x-vnd.sony.atrac1", NULL);
       break;
 
-    case CODEC_ID_ATRAC3:
+    case AV_CODEC_ID_ATRAC3:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode,
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode,
           "audio/x-vnd.sony.atrac3", NULL);
       break;
 
-    case CODEC_ID_DTS:
+    case AV_CODEC_ID_DTS:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-dts", NULL);
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-dts",
+          NULL);
       break;
 
-    case CODEC_ID_APE:
+    case AV_CODEC_ID_APE:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode,
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode,
           "audio/x-ffmpeg-parsed-ape", NULL);
       if (context) {
         gst_caps_set_simple (caps,
@@ -692,14 +892,16 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       }
       break;
 
-    case CODEC_ID_MLP:
+    case AV_CODEC_ID_MLP:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-mlp", NULL);
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-mlp",
+          NULL);
       break;
 
-    case CODEC_ID_IMC:
+    case AV_CODEC_ID_IMC:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-imc", NULL);
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-imc",
+          NULL);
       break;
 
       /* MJPEG is normal JPEG, Motion-JPEG and Quicktime MJPEG-A. MJPEGB
@@ -707,115 +909,123 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
        * sp5x is, but it's apparently something JPEG... We don't separate
        * between those in GStreamer. Should we (at least between MJPEG,
        * MJPEG-B and sp5x decoding...)? */
-    case CODEC_ID_MJPEG:
-    case CODEC_ID_LJPEG:
+    case AV_CODEC_ID_MJPEG:
+    case AV_CODEC_ID_LJPEG:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "image/jpeg", NULL);
-      break;
-
-    case CODEC_ID_SP5X:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/sp5x", NULL);
-      break;
-
-    case CODEC_ID_MJPEGB:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-mjpeg-b",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "image/jpeg",
           NULL);
       break;
 
-    case CODEC_ID_MPEG4:
+    case AV_CODEC_ID_SP5X:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/sp5x",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_MJPEGB:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-mjpeg-b", NULL);
+      break;
+
+    case AV_CODEC_ID_MPEG4:
       if (encode && context != NULL) {
         /* I'm not exactly sure what ffmpeg outputs... ffmpeg itself uses
          * the AVI fourcc 'DIVX', but 'mp4v' for Quicktime... */
         switch (context->codec_tag) {
           case GST_MAKE_FOURCC ('D', 'I', 'V', 'X'):
             caps =
-                gst_ff_vid_caps_new (context, codec_id, encode, "video/x-divx",
-                "divxversion", G_TYPE_INT, 5, NULL);
+                gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+                "video/x-divx", "divxversion", G_TYPE_INT, 5, NULL);
             break;
           case GST_MAKE_FOURCC ('m', 'p', '4', 'v'):
           default:
             /* FIXME: bitrate */
-            caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/mpeg",
-                "systemstream", G_TYPE_BOOLEAN, FALSE,
+            caps =
+                gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+                "video/mpeg", "systemstream", G_TYPE_BOOLEAN, FALSE,
                 "mpegversion", G_TYPE_INT, 4, NULL);
             break;
         }
       } else {
         /* The trick here is to separate xvid, divx, mpeg4, 3ivx et al */
-        caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/mpeg",
-            "mpegversion", G_TYPE_INT, 4,
-            "systemstream", G_TYPE_BOOLEAN, FALSE, NULL);
+        caps =
+            gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/mpeg",
+            "mpegversion", G_TYPE_INT, 4, "systemstream", G_TYPE_BOOLEAN, FALSE,
+            NULL);
         if (encode) {
-          gst_caps_append (caps, gst_ff_vid_caps_new (context, codec_id, encode,
-                  "video/x-divx", "divxversion", G_TYPE_INT, 5, NULL));
+          gst_caps_append (caps, gst_ff_vid_caps_new (context, NULL, codec_id,
+                  encode, "video/x-divx", "divxversion", G_TYPE_INT, 5, NULL));
         } else {
-          gst_caps_append (caps, gst_ff_vid_caps_new (context, codec_id, encode,
-                  "video/x-divx", "divxversion", GST_TYPE_INT_RANGE, 4, 5,
-                  NULL));
-          gst_caps_append (caps, gst_ff_vid_caps_new (context, codec_id, encode,
-                  "video/x-xvid", NULL));
-          gst_caps_append (caps, gst_ff_vid_caps_new (context, codec_id, encode,
-                  "video/x-3ivx", NULL));
+          gst_caps_append (caps, gst_ff_vid_caps_new (context, NULL, codec_id,
+                  encode, "video/x-divx", "divxversion", GST_TYPE_INT_RANGE, 4,
+                  5, NULL));
+          gst_caps_append (caps, gst_ff_vid_caps_new (context, NULL, codec_id,
+                  encode, "video/x-xvid", NULL));
+          gst_caps_append (caps, gst_ff_vid_caps_new (context, NULL, codec_id,
+                  encode, "video/x-3ivx", NULL));
         }
       }
       break;
 
-    case CODEC_ID_RAWVIDEO:
+    case AV_CODEC_ID_RAWVIDEO:
       caps =
-          gst_ffmpeg_codectype_to_caps (AVMEDIA_TYPE_VIDEO, context, codec_id,
-          encode);
+          gst_ffmpeg_codectype_to_video_caps (context, codec_id, encode, NULL);
       break;
 
-    case CODEC_ID_MSMPEG4V1:
-    case CODEC_ID_MSMPEG4V2:
-    case CODEC_ID_MSMPEG4V3:
+    case AV_CODEC_ID_MSMPEG4V1:
+    case AV_CODEC_ID_MSMPEG4V2:
+    case AV_CODEC_ID_MSMPEG4V3:
     {
-      gint version = 41 + codec_id - CODEC_ID_MSMPEG4V1;
+      gint version = 41 + codec_id - AV_CODEC_ID_MSMPEG4V1;
 
       /* encode-FIXME: bitrate */
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-msmpeg",
-          "msmpegversion", G_TYPE_INT, version, NULL);
-      if (!encode && codec_id == CODEC_ID_MSMPEG4V3) {
-        gst_caps_append (caps, gst_ff_vid_caps_new (context, codec_id, encode,
-                "video/x-divx", "divxversion", G_TYPE_INT, 3, NULL));
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-msmpeg", "msmpegversion", G_TYPE_INT, version, NULL);
+      if (!encode && codec_id == AV_CODEC_ID_MSMPEG4V3) {
+        gst_caps_append (caps, gst_ff_vid_caps_new (context, NULL, codec_id,
+                encode, "video/x-divx", "divxversion", G_TYPE_INT, 3, NULL));
       }
     }
       break;
 
-    case CODEC_ID_WMV1:
-    case CODEC_ID_WMV2:
+    case AV_CODEC_ID_WMV1:
+    case AV_CODEC_ID_WMV2:
     {
-      gint version = (codec_id == CODEC_ID_WMV1) ? 1 : 2;
+      gint version = (codec_id == AV_CODEC_ID_WMV1) ? 1 : 2;
 
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-wmv",
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-wmv",
           "wmvversion", G_TYPE_INT, version, NULL);
     }
       break;
 
-    case CODEC_ID_FLV1:
+    case AV_CODEC_ID_FLV1:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-flash-video",
-          "flvversion", G_TYPE_INT, 1, NULL);
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-flash-video", "flvversion", G_TYPE_INT, 1, NULL);
       break;
 
-    case CODEC_ID_SVQ1:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-svq",
+    case AV_CODEC_ID_SVQ1:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-svq",
           "svqversion", G_TYPE_INT, 1, NULL);
       break;
 
-    case CODEC_ID_SVQ3:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-svq",
+    case AV_CODEC_ID_SVQ3:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-svq",
           "svqversion", G_TYPE_INT, 3, NULL);
       break;
 
-    case CODEC_ID_DVAUDIO:
+    case AV_CODEC_ID_DVAUDIO:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-dv", NULL);
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-dv",
+          NULL);
       break;
 
-    case CODEC_ID_DVVIDEO:
+    case AV_CODEC_ID_DVVIDEO:
     {
       if (encode && context) {
         const gchar *format;
@@ -846,148 +1056,184 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
             format = "I420";
             break;
         }
-        caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-dv",
-            "systemstream", G_TYPE_BOOLEAN, FALSE,
-            "format", G_TYPE_STRING, format, NULL);
+        caps =
+            gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-dv",
+            "systemstream", G_TYPE_BOOLEAN, FALSE, "format", G_TYPE_STRING,
+            format, NULL);
       } else {
-        caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-dv",
+        caps =
+            gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-dv",
             "systemstream", G_TYPE_BOOLEAN, FALSE, NULL);
       }
     }
       break;
 
-    case CODEC_ID_WMAV1:
-    case CODEC_ID_WMAV2:
+    case AV_CODEC_ID_WMAV1:
+    case AV_CODEC_ID_WMAV2:
     {
-      gint version = (codec_id == CODEC_ID_WMAV1) ? 1 : 2;
+      gint version = (codec_id == AV_CODEC_ID_WMAV1) ? 1 : 2;
 
       if (context) {
-        caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-wma",
-            "wmaversion", G_TYPE_INT, version,
-            "block_align", G_TYPE_INT, context->block_align,
-            "bitrate", G_TYPE_INT, context->bit_rate, NULL);
+        caps =
+            gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-wma",
+            "wmaversion", G_TYPE_INT, version, "block_align", G_TYPE_INT,
+            context->block_align, "bitrate", G_TYPE_INT, context->bit_rate,
+            NULL);
       } else {
-        caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-wma",
-            "wmaversion", G_TYPE_INT, version,
-            "block_align", GST_TYPE_INT_RANGE, 0, G_MAXINT,
-            "bitrate", GST_TYPE_INT_RANGE, 0, G_MAXINT, NULL);
+        caps =
+            gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-wma",
+            "wmaversion", G_TYPE_INT, version, "block_align",
+            GST_TYPE_INT_RANGE, 0, G_MAXINT, "bitrate", GST_TYPE_INT_RANGE, 0,
+            G_MAXINT, NULL);
       }
     }
       break;
-    case CODEC_ID_WMAPRO:
+    case AV_CODEC_ID_WMAPRO:
     {
-      caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-wma",
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-wma",
           "wmaversion", G_TYPE_INT, 3, NULL);
       break;
     }
-
-    case CODEC_ID_WMAVOICE:
+    case AV_CODEC_ID_WMALOSSLESS:
+    {
+      /* libav only supports a depth of 16 at the moment */
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-wma",
+          "wmaversion", G_TYPE_INT, 4, "depth", G_TYPE_INT, 16, NULL);
+      break;
+    }
+    case AV_CODEC_ID_WMAVOICE:
     {
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-wms", NULL);
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-wms",
+          NULL);
       break;
     }
 
-    case CODEC_ID_MACE3:
-    case CODEC_ID_MACE6:
+    case AV_CODEC_ID_MACE3:
+    case AV_CODEC_ID_MACE6:
     {
-      gint version = (codec_id == CODEC_ID_MACE3) ? 3 : 6;
+      gint version = (codec_id == AV_CODEC_ID_MACE3) ? 3 : 6;
 
-      caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-mace",
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-mace",
           "maceversion", G_TYPE_INT, version, NULL);
     }
       break;
 
-    case CODEC_ID_HUFFYUV:
+    case AV_CODEC_ID_HUFFYUV:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-huffyuv",
-          NULL);
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-huffyuv", NULL);
       if (context) {
         gst_caps_set_simple (caps,
             "bpp", G_TYPE_INT, context->bits_per_coded_sample, NULL);
       }
       break;
 
-    case CODEC_ID_CYUV:
+    case AV_CODEC_ID_CYUV:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode,
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
           "video/x-compressed-yuv", NULL);
       break;
 
-    case CODEC_ID_H264:
+    case AV_CODEC_ID_H264:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-h264",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-h264",
           "alignment", G_TYPE_STRING, "au", NULL);
+      if (!encode) {
+        GValue arr = { 0, };
+        GValue item = { 0, };
+        g_value_init (&arr, GST_TYPE_LIST);
+        g_value_init (&item, G_TYPE_STRING);
+        g_value_set_string (&item, "avc");
+        gst_value_list_append_value (&arr, &item);
+        g_value_set_string (&item, "byte-stream");
+        gst_value_list_append_value (&arr, &item);
+        g_value_unset (&item);
+        gst_caps_set_value (caps, "stream-format", &arr);
+        g_value_unset (&arr);
+      }
       break;
 
-    case CODEC_ID_INDEO5:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-indeo",
+    case AV_CODEC_ID_INDEO5:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-indeo",
           "indeoversion", G_TYPE_INT, 5, NULL);
       break;
 
-    case CODEC_ID_INDEO4:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-indeo",
+    case AV_CODEC_ID_INDEO4:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-indeo",
           "indeoversion", G_TYPE_INT, 4, NULL);
       break;
 
-    case CODEC_ID_INDEO3:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-indeo",
+    case AV_CODEC_ID_INDEO3:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-indeo",
           "indeoversion", G_TYPE_INT, 3, NULL);
       break;
 
-    case CODEC_ID_INDEO2:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-indeo",
+    case AV_CODEC_ID_INDEO2:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-indeo",
           "indeoversion", G_TYPE_INT, 2, NULL);
       break;
 
-    case CODEC_ID_FLASHSV:
+    case AV_CODEC_ID_FLASHSV:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode,
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
           "video/x-flash-screen", NULL);
       break;
 
-    case CODEC_ID_VP3:
+    case AV_CODEC_ID_VP3:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-vp3", NULL);
-      break;
-
-    case CODEC_ID_VP5:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-vp5", NULL);
-      break;
-
-    case CODEC_ID_VP6:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-vp6", NULL);
-      break;
-
-    case CODEC_ID_VP6F:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-vp6-flash",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-vp3",
           NULL);
       break;
 
-    case CODEC_ID_VP6A:
+    case AV_CODEC_ID_VP5:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-vp6-alpha",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-vp5",
           NULL);
       break;
 
-    case CODEC_ID_VP8:
+    case AV_CODEC_ID_VP6:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-vp8", NULL);
-      break;
-
-    case CODEC_ID_THEORA:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-theora",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-vp6",
           NULL);
       break;
 
-    case CODEC_ID_AAC:
+    case AV_CODEC_ID_VP6F:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-vp6-flash", NULL);
+      break;
+
+    case AV_CODEC_ID_VP6A:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-vp6-alpha", NULL);
+      break;
+
+    case AV_CODEC_ID_VP8:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-vp8",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_THEORA:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-theora", NULL);
+      break;
+
+    case AV_CODEC_ID_AAC:
     {
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/mpeg", NULL);
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/mpeg",
+          NULL);
 
       if (!encode) {
         GValue arr = { 0, };
@@ -1028,76 +1274,83 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
 
       break;
     }
-    case CODEC_ID_AAC_LATM:    /* LATM/LOAS AAC syntax */
-      caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/mpeg",
+    case AV_CODEC_ID_AAC_LATM: /* LATM/LOAS AAC syntax */
+      caps = gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/mpeg",
           "mpegversion", G_TYPE_INT, 4, "stream-format", G_TYPE_STRING, "loas",
           NULL);
       break;
 
-    case CODEC_ID_ASV1:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-asus",
+    case AV_CODEC_ID_ASV1:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-asus",
           "asusversion", G_TYPE_INT, 1, NULL);
       break;
-    case CODEC_ID_ASV2:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-asus",
+    case AV_CODEC_ID_ASV2:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-asus",
           "asusversion", G_TYPE_INT, 2, NULL);
       break;
 
-    case CODEC_ID_FFV1:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-ffv",
+    case AV_CODEC_ID_FFV1:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-ffv",
           "ffvversion", G_TYPE_INT, 1, NULL);
       break;
 
-    case CODEC_ID_4XM:
+    case AV_CODEC_ID_4XM:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-4xm", NULL);
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-4xm",
+          NULL);
       break;
 
-    case CODEC_ID_XAN_WC3:
-    case CODEC_ID_XAN_WC4:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-xan",
-          "wcversion", G_TYPE_INT, 3 - CODEC_ID_XAN_WC3 + codec_id, NULL);
+    case AV_CODEC_ID_XAN_WC3:
+    case AV_CODEC_ID_XAN_WC4:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-xan",
+          "wcversion", G_TYPE_INT, 3 - AV_CODEC_ID_XAN_WC3 + codec_id, NULL);
       break;
 
-    case CODEC_ID_CLJR:
+    case AV_CODEC_ID_CLJR:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode,
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
           "video/x-cirrus-logic-accupak", NULL);
       break;
 
-    case CODEC_ID_FRAPS:
+    case AV_CODEC_ID_FRAPS:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-fraps",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-fraps",
           NULL);
       break;
 
-    case CODEC_ID_MDEC:
-    case CODEC_ID_ROQ:
-    case CODEC_ID_INTERPLAY_VIDEO:
+    case AV_CODEC_ID_MDEC:
+    case AV_CODEC_ID_ROQ:
+    case AV_CODEC_ID_INTERPLAY_VIDEO:
       buildcaps = TRUE;
       break;
 
-    case CODEC_ID_VCR1:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-ati-vcr",
-          "vcrversion", G_TYPE_INT, 1, NULL);
+    case AV_CODEC_ID_VCR1:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-ati-vcr", "vcrversion", G_TYPE_INT, 1, NULL);
       break;
 
-    case CODEC_ID_RPZA:
+    case AV_CODEC_ID_RPZA:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-apple-video",
-          NULL);
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-apple-video", NULL);
       break;
 
-    case CODEC_ID_CINEPAK:
+    case AV_CODEC_ID_CINEPAK:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-cinepak",
-          NULL);
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-cinepak", NULL);
       break;
 
       /* WS_VQA belogns here (order) */
 
-    case CODEC_ID_MSRLE:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-rle",
+    case AV_CODEC_ID_MSRLE:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-rle",
           "layout", G_TYPE_STRING, "microsoft", NULL);
       if (context) {
         gst_caps_set_simple (caps,
@@ -1107,8 +1360,9 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       }
       break;
 
-    case CODEC_ID_QTRLE:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-rle",
+    case AV_CODEC_ID_QTRLE:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-rle",
           "layout", G_TYPE_STRING, "quicktime", NULL);
       if (context) {
         gst_caps_set_simple (caps,
@@ -1118,56 +1372,73 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       }
       break;
 
-    case CODEC_ID_MSVIDEO1:
+    case AV_CODEC_ID_MSVIDEO1:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode,
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
           "video/x-msvideocodec", "msvideoversion", G_TYPE_INT, 1, NULL);
       break;
 
-    case CODEC_ID_WMV3:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-wmv",
-          "wmvversion", G_TYPE_INT, 3, NULL);
+    case AV_CODEC_ID_MSS1:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-wmv",
+          "wmvversion", G_TYPE_INT, 1, "format", G_TYPE_STRING, "MSS1", NULL);
       break;
-    case CODEC_ID_VC1:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "video/x-wmv",
+
+    case AV_CODEC_ID_MSS2:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-wmv",
+          "wmvversion", G_TYPE_INT, 3, "format", G_TYPE_STRING, "MSS2", NULL);
+      break;
+
+    case AV_CODEC_ID_WMV3:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-wmv",
+          "wmvversion", G_TYPE_INT, 3, "format", G_TYPE_STRING, "WMV3", NULL);
+      break;
+    case AV_CODEC_ID_VC1:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-wmv",
           "wmvversion", G_TYPE_INT, 3, "format", G_TYPE_STRING, "WVC1", NULL);
       break;
-    case CODEC_ID_QDM2:
+    case AV_CODEC_ID_QDM2:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-qdm2", NULL);
-      break;
-
-    case CODEC_ID_MSZH:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-mszh", NULL);
-      break;
-
-    case CODEC_ID_ZLIB:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-zlib", NULL);
-      break;
-
-    case CODEC_ID_TRUEMOTION1:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-truemotion",
-          "trueversion", G_TYPE_INT, 1, NULL);
-      break;
-    case CODEC_ID_TRUEMOTION2:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-truemotion",
-          "trueversion", G_TYPE_INT, 2, NULL);
-      break;
-
-    case CODEC_ID_ULTI:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-ultimotion",
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-qdm2",
           NULL);
       break;
 
-    case CODEC_ID_TSCC:
+    case AV_CODEC_ID_MSZH:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-camtasia",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-mszh",
           NULL);
+      break;
+
+    case AV_CODEC_ID_ZLIB:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-zlib",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_TRUEMOTION1:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-truemotion", "trueversion", G_TYPE_INT, 1, NULL);
+      break;
+    case AV_CODEC_ID_TRUEMOTION2:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-truemotion", "trueversion", G_TYPE_INT, 2, NULL);
+      break;
+
+    case AV_CODEC_ID_ULTI:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-ultimotion", NULL);
+      break;
+
+    case AV_CODEC_ID_TSCC:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-camtasia", NULL);
       if (context) {
         gst_caps_set_simple (caps,
             "depth", G_TYPE_INT, (gint) context->bits_per_coded_sample, NULL);
@@ -1176,144 +1447,172 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       }
       break;
 
-    case CODEC_ID_KMVC:
+    case AV_CODEC_ID_TSCC2:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-kmvc", NULL);
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-tscc", "tsccversion", G_TYPE_INT, 2, NULL);
       break;
 
-    case CODEC_ID_NUV:
+    case AV_CODEC_ID_KMVC:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-nuv", NULL);
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-kmvc",
+          NULL);
       break;
 
-    case CODEC_ID_GIF:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "image/gif", NULL);
-      break;
-
-    case CODEC_ID_PNG:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "image/png", NULL);
-      break;
-
-    case CODEC_ID_PPM:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "image/ppm", NULL);
-      break;
-
-    case CODEC_ID_PBM:
-      caps = gst_ff_vid_caps_new (context, codec_id, encode, "image/pbm", NULL);
-      break;
-
-    case CODEC_ID_PAM:
+    case AV_CODEC_ID_NUV:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode,
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-nuv",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_GIF:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "image/gif",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_PNG:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "image/png",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_PPM:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "image/ppm",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_PBM:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "image/pbm",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_PAM:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
           "image/x-portable-anymap", NULL);
       break;
 
-    case CODEC_ID_PGM:
+    case AV_CODEC_ID_PGM:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode,
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
           "image/x-portable-graymap", NULL);
       break;
 
-    case CODEC_ID_PCX:
+    case AV_CODEC_ID_PCX:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "image/x-pcx", NULL);
-      break;
-
-    case CODEC_ID_SGI:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "image/x-sgi", NULL);
-      break;
-
-    case CODEC_ID_TARGA:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "image/x-tga", NULL);
-      break;
-
-    case CODEC_ID_TIFF:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "image/tiff", NULL);
-      break;
-
-    case CODEC_ID_SUNRAST:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "image/x-sun-raster",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "image/x-pcx",
           NULL);
       break;
 
-    case CODEC_ID_SMC:
+    case AV_CODEC_ID_SGI:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-smc", NULL);
-      break;
-
-    case CODEC_ID_QDRAW:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-qdrw", NULL);
-      break;
-
-    case CODEC_ID_DNXHD:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-dnxhd",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "image/x-sgi",
           NULL);
       break;
 
-    case CODEC_ID_PRORES:
+    case AV_CODEC_ID_TARGA:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-prores",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "image/x-tga",
           NULL);
       break;
 
-    case CODEC_ID_MIMIC:
+    case AV_CODEC_ID_TIFF:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-mimic",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "image/tiff",
           NULL);
       break;
 
-    case CODEC_ID_VMNC:
+    case AV_CODEC_ID_SUNRAST:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-vmnc", NULL);
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "image/x-sun-raster", NULL);
       break;
 
-    case CODEC_ID_TRUESPEECH:
+    case AV_CODEC_ID_SMC:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-truespeech",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-smc",
           NULL);
       break;
 
-    case CODEC_ID_QCELP:
+    case AV_CODEC_ID_QDRAW:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/qcelp", NULL);
-      break;
-
-    case CODEC_ID_AMV:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-amv", NULL);
-      break;
-
-    case CODEC_ID_AASC:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-aasc", NULL);
-      break;
-
-    case CODEC_ID_LOCO:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-loco", NULL);
-      break;
-
-    case CODEC_ID_ZMBV:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-zmbv", NULL);
-      break;
-
-    case CODEC_ID_LAGARITH:
-      caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-lagarith",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-qdrw",
           NULL);
       break;
 
-    case CODEC_ID_CSCD:
+    case AV_CODEC_ID_DNXHD:
       caps =
-          gst_ff_vid_caps_new (context, codec_id, encode, "video/x-camstudio",
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-dnxhd",
           NULL);
+      break;
+
+    case AV_CODEC_ID_PRORES:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-prores", NULL);
+      break;
+
+    case AV_CODEC_ID_MIMIC:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-mimic",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_VMNC:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-vmnc",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_TRUESPEECH:
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode,
+          "audio/x-truespeech", NULL);
+      break;
+
+    case AV_CODEC_ID_QCELP:
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/qcelp",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_AMV:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-amv",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_AASC:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-aasc",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_LOCO:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-loco",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_ZMBV:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode, "video/x-zmbv",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_LAGARITH:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-lagarith", NULL);
+      break;
+
+    case AV_CODEC_ID_CSCD:
+      caps =
+          gst_ff_vid_caps_new (context, NULL, codec_id, encode,
+          "video/x-camstudio", NULL);
       if (context) {
         gst_caps_set_simple (caps,
             "depth", G_TYPE_INT, (gint) context->bits_per_coded_sample, NULL);
@@ -1322,56 +1621,54 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       }
       break;
 
-    case CODEC_ID_WS_VQA:
-    case CODEC_ID_IDCIN:
-    case CODEC_ID_8BPS:
-    case CODEC_ID_FLIC:
-    case CODEC_ID_VMDVIDEO:
-    case CODEC_ID_VMDAUDIO:
-    case CODEC_ID_SONIC:
-    case CODEC_ID_SONIC_LS:
-    case CODEC_ID_SNOW:
-    case CODEC_ID_VIXL:
-    case CODEC_ID_QPEG:
-    case CODEC_ID_PGMYUV:
-    case CODEC_ID_FFVHUFF:
-    case CODEC_ID_WNV1:
-    case CODEC_ID_MP3ADU:
-    case CODEC_ID_MP3ON4:
-    case CODEC_ID_WESTWOOD_SND1:
-    case CODEC_ID_MMVIDEO:
-    case CODEC_ID_AVS:
-    case CODEC_ID_CAVS:
+    case AV_CODEC_ID_WS_VQA:
+    case AV_CODEC_ID_IDCIN:
+    case AV_CODEC_ID_8BPS:
+    case AV_CODEC_ID_FLIC:
+    case AV_CODEC_ID_VMDVIDEO:
+    case AV_CODEC_ID_VMDAUDIO:
+    case AV_CODEC_ID_SNOW:
+    case AV_CODEC_ID_VIXL:
+    case AV_CODEC_ID_QPEG:
+    case AV_CODEC_ID_PGMYUV:
+    case AV_CODEC_ID_FFVHUFF:
+    case AV_CODEC_ID_WNV1:
+    case AV_CODEC_ID_MP3ADU:
+    case AV_CODEC_ID_MP3ON4:
+    case AV_CODEC_ID_WESTWOOD_SND1:
+    case AV_CODEC_ID_MMVIDEO:
+    case AV_CODEC_ID_AVS:
+    case AV_CODEC_ID_CAVS:
       buildcaps = TRUE;
       break;
 
       /* weird quasi-codecs for the demuxers only */
-    case CODEC_ID_PCM_S16LE:
-    case CODEC_ID_PCM_S16BE:
-    case CODEC_ID_PCM_U16LE:
-    case CODEC_ID_PCM_U16BE:
-    case CODEC_ID_PCM_S8:
-    case CODEC_ID_PCM_U8:
+    case AV_CODEC_ID_PCM_S16LE:
+    case AV_CODEC_ID_PCM_S16BE:
+    case AV_CODEC_ID_PCM_U16LE:
+    case AV_CODEC_ID_PCM_U16BE:
+    case AV_CODEC_ID_PCM_S8:
+    case AV_CODEC_ID_PCM_U8:
     {
       GstAudioFormat format;
 
       switch (codec_id) {
-        case CODEC_ID_PCM_S16LE:
+        case AV_CODEC_ID_PCM_S16LE:
           format = GST_AUDIO_FORMAT_S16LE;
           break;
-        case CODEC_ID_PCM_S16BE:
+        case AV_CODEC_ID_PCM_S16BE:
           format = GST_AUDIO_FORMAT_S16BE;
           break;
-        case CODEC_ID_PCM_U16LE:
+        case AV_CODEC_ID_PCM_U16LE:
           format = GST_AUDIO_FORMAT_U16LE;
           break;
-        case CODEC_ID_PCM_U16BE:
+        case AV_CODEC_ID_PCM_U16BE:
           format = GST_AUDIO_FORMAT_U16BE;
           break;
-        case CODEC_ID_PCM_S8:
+        case AV_CODEC_ID_PCM_S8:
           format = GST_AUDIO_FORMAT_S8;
           break;
-        case CODEC_ID_PCM_U8:
+        case AV_CODEC_ID_PCM_U8:
           format = GST_AUDIO_FORMAT_U8;
           break;
         default:
@@ -1379,36 +1676,40 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
           break;
       }
 
-      caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-raw",
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-raw",
           "format", G_TYPE_STRING, gst_audio_format_to_string (format),
           "layout", G_TYPE_STRING, "interleaved", NULL);
     }
       break;
 
-    case CODEC_ID_PCM_MULAW:
+    case AV_CODEC_ID_PCM_MULAW:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-mulaw",
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-mulaw",
           NULL);
       break;
 
-    case CODEC_ID_PCM_ALAW:
+    case AV_CODEC_ID_PCM_ALAW:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-alaw", NULL);
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-alaw",
+          NULL);
       break;
 
-    case CODEC_ID_ADPCM_G722:
+    case AV_CODEC_ID_ADPCM_G722:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/G722", NULL);
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/G722",
+          NULL);
       if (context)
         gst_caps_set_simple (caps,
             "block_align", G_TYPE_INT, context->block_align,
             "bitrate", G_TYPE_INT, context->bit_rate, NULL);
       break;
 
-    case CODEC_ID_ADPCM_G726:
+    case AV_CODEC_ID_ADPCM_G726:
     {
       /* the G726 decoder can also handle G721 */
-      caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-adpcm",
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-adpcm",
           "layout", G_TYPE_STRING, "g726", NULL);
       if (context)
         gst_caps_set_simple (caps,
@@ -1422,116 +1723,116 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       }
       break;
     }
-    case CODEC_ID_ADPCM_IMA_QT:
-    case CODEC_ID_ADPCM_IMA_WAV:
-    case CODEC_ID_ADPCM_IMA_DK3:
-    case CODEC_ID_ADPCM_IMA_DK4:
-    case CODEC_ID_ADPCM_IMA_WS:
-    case CODEC_ID_ADPCM_IMA_SMJPEG:
-    case CODEC_ID_ADPCM_IMA_AMV:
-    case CODEC_ID_ADPCM_IMA_ISS:
-    case CODEC_ID_ADPCM_IMA_EA_EACS:
-    case CODEC_ID_ADPCM_IMA_EA_SEAD:
-    case CODEC_ID_ADPCM_MS:
-    case CODEC_ID_ADPCM_4XM:
-    case CODEC_ID_ADPCM_XA:
-    case CODEC_ID_ADPCM_ADX:
-    case CODEC_ID_ADPCM_EA:
-    case CODEC_ID_ADPCM_CT:
-    case CODEC_ID_ADPCM_SWF:
-    case CODEC_ID_ADPCM_YAMAHA:
-    case CODEC_ID_ADPCM_SBPRO_2:
-    case CODEC_ID_ADPCM_SBPRO_3:
-    case CODEC_ID_ADPCM_SBPRO_4:
-    case CODEC_ID_ADPCM_EA_R1:
-    case CODEC_ID_ADPCM_EA_R2:
-    case CODEC_ID_ADPCM_EA_R3:
-    case CODEC_ID_ADPCM_EA_MAXIS_XA:
-    case CODEC_ID_ADPCM_EA_XAS:
-    case CODEC_ID_ADPCM_THP:
+    case AV_CODEC_ID_ADPCM_IMA_QT:
+    case AV_CODEC_ID_ADPCM_IMA_WAV:
+    case AV_CODEC_ID_ADPCM_IMA_DK3:
+    case AV_CODEC_ID_ADPCM_IMA_DK4:
+    case AV_CODEC_ID_ADPCM_IMA_WS:
+    case AV_CODEC_ID_ADPCM_IMA_SMJPEG:
+    case AV_CODEC_ID_ADPCM_IMA_AMV:
+    case AV_CODEC_ID_ADPCM_IMA_ISS:
+    case AV_CODEC_ID_ADPCM_IMA_EA_EACS:
+    case AV_CODEC_ID_ADPCM_IMA_EA_SEAD:
+    case AV_CODEC_ID_ADPCM_MS:
+    case AV_CODEC_ID_ADPCM_4XM:
+    case AV_CODEC_ID_ADPCM_XA:
+    case AV_CODEC_ID_ADPCM_ADX:
+    case AV_CODEC_ID_ADPCM_EA:
+    case AV_CODEC_ID_ADPCM_CT:
+    case AV_CODEC_ID_ADPCM_SWF:
+    case AV_CODEC_ID_ADPCM_YAMAHA:
+    case AV_CODEC_ID_ADPCM_SBPRO_2:
+    case AV_CODEC_ID_ADPCM_SBPRO_3:
+    case AV_CODEC_ID_ADPCM_SBPRO_4:
+    case AV_CODEC_ID_ADPCM_EA_R1:
+    case AV_CODEC_ID_ADPCM_EA_R2:
+    case AV_CODEC_ID_ADPCM_EA_R3:
+    case AV_CODEC_ID_ADPCM_EA_MAXIS_XA:
+    case AV_CODEC_ID_ADPCM_EA_XAS:
+    case AV_CODEC_ID_ADPCM_THP:
     {
       const gchar *layout = NULL;
 
       switch (codec_id) {
-        case CODEC_ID_ADPCM_IMA_QT:
+        case AV_CODEC_ID_ADPCM_IMA_QT:
           layout = "quicktime";
           break;
-        case CODEC_ID_ADPCM_IMA_WAV:
+        case AV_CODEC_ID_ADPCM_IMA_WAV:
           layout = "dvi";
           break;
-        case CODEC_ID_ADPCM_IMA_DK3:
+        case AV_CODEC_ID_ADPCM_IMA_DK3:
           layout = "dk3";
           break;
-        case CODEC_ID_ADPCM_IMA_DK4:
+        case AV_CODEC_ID_ADPCM_IMA_DK4:
           layout = "dk4";
           break;
-        case CODEC_ID_ADPCM_IMA_WS:
+        case AV_CODEC_ID_ADPCM_IMA_WS:
           layout = "westwood";
           break;
-        case CODEC_ID_ADPCM_IMA_SMJPEG:
+        case AV_CODEC_ID_ADPCM_IMA_SMJPEG:
           layout = "smjpeg";
           break;
-        case CODEC_ID_ADPCM_IMA_AMV:
+        case AV_CODEC_ID_ADPCM_IMA_AMV:
           layout = "amv";
           break;
-        case CODEC_ID_ADPCM_IMA_ISS:
+        case AV_CODEC_ID_ADPCM_IMA_ISS:
           layout = "iss";
           break;
-        case CODEC_ID_ADPCM_IMA_EA_EACS:
+        case AV_CODEC_ID_ADPCM_IMA_EA_EACS:
           layout = "ea-eacs";
           break;
-        case CODEC_ID_ADPCM_IMA_EA_SEAD:
+        case AV_CODEC_ID_ADPCM_IMA_EA_SEAD:
           layout = "ea-sead";
           break;
-        case CODEC_ID_ADPCM_MS:
+        case AV_CODEC_ID_ADPCM_MS:
           layout = "microsoft";
           break;
-        case CODEC_ID_ADPCM_4XM:
+        case AV_CODEC_ID_ADPCM_4XM:
           layout = "4xm";
           break;
-        case CODEC_ID_ADPCM_XA:
+        case AV_CODEC_ID_ADPCM_XA:
           layout = "xa";
           break;
-        case CODEC_ID_ADPCM_ADX:
+        case AV_CODEC_ID_ADPCM_ADX:
           layout = "adx";
           break;
-        case CODEC_ID_ADPCM_EA:
+        case AV_CODEC_ID_ADPCM_EA:
           layout = "ea";
           break;
-        case CODEC_ID_ADPCM_CT:
+        case AV_CODEC_ID_ADPCM_CT:
           layout = "ct";
           break;
-        case CODEC_ID_ADPCM_SWF:
+        case AV_CODEC_ID_ADPCM_SWF:
           layout = "swf";
           break;
-        case CODEC_ID_ADPCM_YAMAHA:
+        case AV_CODEC_ID_ADPCM_YAMAHA:
           layout = "yamaha";
           break;
-        case CODEC_ID_ADPCM_SBPRO_2:
+        case AV_CODEC_ID_ADPCM_SBPRO_2:
           layout = "sbpro2";
           break;
-        case CODEC_ID_ADPCM_SBPRO_3:
+        case AV_CODEC_ID_ADPCM_SBPRO_3:
           layout = "sbpro3";
           break;
-        case CODEC_ID_ADPCM_SBPRO_4:
+        case AV_CODEC_ID_ADPCM_SBPRO_4:
           layout = "sbpro4";
           break;
-        case CODEC_ID_ADPCM_EA_R1:
+        case AV_CODEC_ID_ADPCM_EA_R1:
           layout = "ea-r1";
           break;
-        case CODEC_ID_ADPCM_EA_R2:
+        case AV_CODEC_ID_ADPCM_EA_R2:
           layout = "ea-r3";
           break;
-        case CODEC_ID_ADPCM_EA_R3:
+        case AV_CODEC_ID_ADPCM_EA_R3:
           layout = "ea-r3";
           break;
-        case CODEC_ID_ADPCM_EA_MAXIS_XA:
+        case AV_CODEC_ID_ADPCM_EA_MAXIS_XA:
           layout = "ea-maxis-xa";
           break;
-        case CODEC_ID_ADPCM_EA_XAS:
+        case AV_CODEC_ID_ADPCM_EA_XAS:
           layout = "ea-xas";
           break;
-        case CODEC_ID_ADPCM_THP:
+        case AV_CODEC_ID_ADPCM_THP:
           layout = "thp";
           break;
         default:
@@ -1541,7 +1842,8 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
 
       /* FIXME: someone please check whether we need additional properties
        * in this caps definition. */
-      caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-adpcm",
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-adpcm",
           "layout", G_TYPE_STRING, layout, NULL);
       if (context)
         gst_caps_set_simple (caps,
@@ -1550,35 +1852,40 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
     }
       break;
 
-    case CODEC_ID_AMR_NB:
-      caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/AMR", NULL);
-      break;
-
-    case CODEC_ID_AMR_WB:
+    case AV_CODEC_ID_AMR_NB:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/AMR-WB", NULL);
-      break;
-
-    case CODEC_ID_GSM:
-      caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-gsm", NULL);
-      break;
-
-    case CODEC_ID_GSM_MS:
-      caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/ms-gsm", NULL);
-      break;
-
-    case CODEC_ID_NELLYMOSER:
-      caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-nellymoser",
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/AMR",
           NULL);
       break;
 
-    case CODEC_ID_SIPR:
+    case AV_CODEC_ID_AMR_WB:
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/AMR-WB",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_GSM:
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-gsm",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_GSM_MS:
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/ms-gsm",
+          NULL);
+      break;
+
+    case AV_CODEC_ID_NELLYMOSER:
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode,
+          "audio/x-nellymoser", NULL);
+      break;
+
+    case AV_CODEC_ID_SIPR:
     {
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-sipro",
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-sipro",
           NULL);
       if (context) {
         gst_caps_set_simple (caps,
@@ -1588,20 +1895,20 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
     }
       break;
 
-    case CODEC_ID_RA_144:
-    case CODEC_ID_RA_288:
-    case CODEC_ID_COOK:
+    case AV_CODEC_ID_RA_144:
+    case AV_CODEC_ID_RA_288:
+    case AV_CODEC_ID_COOK:
     {
       gint version = 0;
 
       switch (codec_id) {
-        case CODEC_ID_RA_144:
+        case AV_CODEC_ID_RA_144:
           version = 1;
           break;
-        case CODEC_ID_RA_288:
+        case AV_CODEC_ID_RA_288:
           version = 2;
           break;
-        case CODEC_ID_COOK:
+        case AV_CODEC_ID_COOK:
           version = 8;
           break;
         default:
@@ -1610,7 +1917,7 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
 
       /* FIXME: properties? */
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode,
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode,
           "audio/x-pn-realaudio", "raversion", G_TYPE_INT, version, NULL);
       if (context) {
         gst_caps_set_simple (caps,
@@ -1620,24 +1927,24 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
     }
       break;
 
-    case CODEC_ID_ROQ_DPCM:
-    case CODEC_ID_INTERPLAY_DPCM:
-    case CODEC_ID_XAN_DPCM:
-    case CODEC_ID_SOL_DPCM:
+    case AV_CODEC_ID_ROQ_DPCM:
+    case AV_CODEC_ID_INTERPLAY_DPCM:
+    case AV_CODEC_ID_XAN_DPCM:
+    case AV_CODEC_ID_SOL_DPCM:
     {
       const gchar *layout = NULL;
 
       switch (codec_id) {
-        case CODEC_ID_ROQ_DPCM:
+        case AV_CODEC_ID_ROQ_DPCM:
           layout = "roq";
           break;
-        case CODEC_ID_INTERPLAY_DPCM:
+        case AV_CODEC_ID_INTERPLAY_DPCM:
           layout = "interplay";
           break;
-        case CODEC_ID_XAN_DPCM:
+        case AV_CODEC_ID_XAN_DPCM:
           layout = "xan";
           break;
-        case CODEC_ID_SOL_DPCM:
+        case AV_CODEC_ID_SOL_DPCM:
           layout = "sol";
           break;
         default:
@@ -1647,7 +1954,8 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
 
       /* FIXME: someone please check whether we need additional properties
        * in this caps definition. */
-      caps = gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-dpcm",
+      caps =
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-dpcm",
           "layout", G_TYPE_STRING, layout, NULL);
       if (context)
         gst_caps_set_simple (caps,
@@ -1656,20 +1964,21 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
     }
       break;
 
-    case CODEC_ID_SHORTEN:
+    case AV_CODEC_ID_SHORTEN:
       caps = gst_caps_new_empty_simple ("audio/x-shorten");
       break;
 
-    case CODEC_ID_ALAC:
+    case AV_CODEC_ID_ALAC:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-alac", NULL);
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-alac",
+          NULL);
       if (context) {
         gst_caps_set_simple (caps,
             "samplesize", G_TYPE_INT, context->bits_per_coded_sample, NULL);
       }
       break;
 
-    case CODEC_ID_FLAC:
+    case AV_CODEC_ID_FLAC:
       /* Note that ffmpeg has no encoder yet, but just for safety. In the
        * encoder case, we want to add things like samplerate, channels... */
       if (!encode) {
@@ -1677,25 +1986,30 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       }
       break;
 
-    case CODEC_ID_DVD_SUBTITLE:
-    case CODEC_ID_DVB_SUBTITLE:
+    case AV_CODEC_ID_S302M:
+      caps = gst_caps_new_empty_simple ("audio/x-smpte-302m");
+      break;
+
+    case AV_CODEC_ID_DVD_SUBTITLE:
+    case AV_CODEC_ID_DVB_SUBTITLE:
       caps = NULL;
       break;
-    case CODEC_ID_BMP:
+    case AV_CODEC_ID_BMP:
       caps = gst_caps_new_empty_simple ("image/bmp");
       break;
-    case CODEC_ID_TTA:
+    case AV_CODEC_ID_TTA:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-tta", NULL);
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode, "audio/x-tta",
+          NULL);
       if (context) {
         gst_caps_set_simple (caps,
             "samplesize", G_TYPE_INT, context->bits_per_coded_sample, NULL);
       }
       break;
-    case CODEC_ID_TWINVQ:
+    case AV_CODEC_ID_TWINVQ:
       caps =
-          gst_ff_aud_caps_new (context, codec_id, encode, "audio/x-twin-vq",
-          NULL);
+          gst_ff_aud_caps_new (context, NULL, codec_id, encode,
+          "audio/x-twin-vq", NULL);
       break;
     default:
       GST_DEBUG ("Unknown codec ID %d, please add mapping here", codec_id);
@@ -1714,12 +2028,14 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       switch (codec->type) {
         case AVMEDIA_TYPE_VIDEO:
           mime = g_strdup_printf ("video/x-gst-av-%s", codec->name);
-          caps = gst_ff_vid_caps_new (context, codec_id, encode, mime, NULL);
+          caps =
+              gst_ff_vid_caps_new (context, NULL, codec_id, encode, mime, NULL);
           g_free (mime);
           break;
         case AVMEDIA_TYPE_AUDIO:
           mime = g_strdup_printf ("audio/x-gst-av-%s", codec->name);
-          caps = gst_ff_aud_caps_new (context, codec_id, encode, mime, NULL);
+          caps =
+              gst_ff_aud_caps_new (context, NULL, codec_id, encode, mime, NULL);
           if (context)
             gst_caps_set_simple (caps,
                 "block_align", G_TYPE_INT, context->block_align,
@@ -1743,11 +2059,6 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
       gst_buffer_unref (data);
     }
 
-    /* palette */
-    if (context) {
-      gst_ffmpeg_set_palette (caps, context);
-    }
-
     GST_LOG ("caps for codec_id=%d: %" GST_PTR_FORMAT, codec_id, caps);
 
   } else {
@@ -1764,7 +2075,7 @@ gst_ffmpeg_codecid_to_caps (enum CodecID codec_id,
  * See below for usefullness
  */
 
-GstCaps *
+static GstCaps *
 gst_ffmpeg_pixfmt_to_caps (enum PixelFormat pix_fmt, AVCodecContext * context,
     enum CodecID codec_id)
 {
@@ -1774,7 +2085,7 @@ gst_ffmpeg_pixfmt_to_caps (enum PixelFormat pix_fmt, AVCodecContext * context,
   format = gst_ffmpeg_pixfmt_to_videoformat (pix_fmt);
 
   if (format != GST_VIDEO_FORMAT_UNKNOWN) {
-    caps = gst_ff_vid_caps_new (context, codec_id, TRUE, "video/x-raw",
+    caps = gst_ff_vid_caps_new (context, NULL, codec_id, TRUE, "video/x-raw",
         "format", G_TYPE_STRING, gst_video_format_to_string (format), NULL);
   }
 
@@ -1787,6 +2098,37 @@ gst_ffmpeg_pixfmt_to_caps (enum PixelFormat pix_fmt, AVCodecContext * context,
   return caps;
 }
 
+GstAudioFormat
+gst_ffmpeg_smpfmt_to_audioformat (enum AVSampleFormat sample_fmt)
+{
+  switch (sample_fmt) {
+    case AV_SAMPLE_FMT_U8:
+    case AV_SAMPLE_FMT_U8P:
+      return GST_AUDIO_FORMAT_U8;
+      break;
+    case AV_SAMPLE_FMT_S16:
+    case AV_SAMPLE_FMT_S16P:
+      return GST_AUDIO_FORMAT_S16;
+      break;
+    case AV_SAMPLE_FMT_S32:
+    case AV_SAMPLE_FMT_S32P:
+      return GST_AUDIO_FORMAT_S32;
+      break;
+    case AV_SAMPLE_FMT_FLT:
+    case AV_SAMPLE_FMT_FLTP:
+      return GST_AUDIO_FORMAT_F32;
+      break;
+    case AV_SAMPLE_FMT_DBL:
+    case AV_SAMPLE_FMT_DBLP:
+      return GST_AUDIO_FORMAT_F64;
+      break;
+    default:
+      /* .. */
+      return GST_AUDIO_FORMAT_UNKNOWN;
+      break;
+  }
+}
+
 /* Convert a FFMPEG Sample Format and optional AVCodecContext
  * to a GstCaps. If the context is ommitted, no fixed values
  * for video/audio size will be included in the GstCaps
@@ -1796,32 +2138,15 @@ gst_ffmpeg_pixfmt_to_caps (enum PixelFormat pix_fmt, AVCodecContext * context,
 
 static GstCaps *
 gst_ffmpeg_smpfmt_to_caps (enum AVSampleFormat sample_fmt,
-    AVCodecContext * context, enum CodecID codec_id)
+    AVCodecContext * context, AVCodec * codec, enum CodecID codec_id)
 {
   GstCaps *caps = NULL;
   GstAudioFormat format;
 
-  switch (sample_fmt) {
-    case AV_SAMPLE_FMT_S16:
-      format = GST_AUDIO_FORMAT_S16;
-      break;
-    case AV_SAMPLE_FMT_S32:
-      format = GST_AUDIO_FORMAT_S32;
-      break;
-    case AV_SAMPLE_FMT_FLT:
-      format = GST_AUDIO_FORMAT_F32;
-      break;
-    case AV_SAMPLE_FMT_DBL:
-      format = GST_AUDIO_FORMAT_F64;
-      break;
-    default:
-      /* .. */
-      format = GST_AUDIO_FORMAT_UNKNOWN;
-      break;
-  }
+  format = gst_ffmpeg_smpfmt_to_audioformat (sample_fmt);
 
   if (format != GST_AUDIO_FORMAT_UNKNOWN) {
-    caps = gst_ff_aud_caps_new (context, codec_id, TRUE, "audio/x-raw",
+    caps = gst_ff_aud_caps_new (context, codec, codec_id, TRUE, "audio/x-raw",
         "format", G_TYPE_STRING, gst_audio_format_to_string (format),
         "layout", G_TYPE_STRING, "interleaved", NULL);
     GST_LOG ("caps for sample_fmt=%d: %" GST_PTR_FORMAT, sample_fmt, caps);
@@ -1830,6 +2155,22 @@ gst_ffmpeg_smpfmt_to_caps (enum AVSampleFormat sample_fmt,
   }
 
   return caps;
+}
+
+static gboolean
+caps_has_field (GstCaps * caps, const gchar * field)
+{
+  guint i, n;
+
+  n = gst_caps_get_size (caps);
+  for (i = 0; i < n; i++) {
+    GstStructure *s = gst_caps_get_structure (caps, i);
+
+    if (gst_structure_has_field (s, field))
+      return TRUE;
+  }
+
+  return FALSE;
 }
 
 GstCaps *
@@ -1846,32 +2187,17 @@ gst_ffmpeg_codectype_to_audio_caps (AVCodecContext * context,
 
   if (context) {
     /* Specific codec context */
-    caps = gst_ffmpeg_smpfmt_to_caps (context->sample_fmt, context, codec_id);
-  } else if (codec && codec->sample_fmts) {
-    GstCaps *temp;
-    int i;
-
-    caps = gst_caps_new_empty ();
-    for (i = 0; codec->sample_fmts[i] != -1; i++) {
-      temp =
-          gst_ffmpeg_smpfmt_to_caps (codec->sample_fmts[i], context, codec_id);
-      if (temp != NULL)
-        gst_caps_append (caps, temp);
-    }
+    caps =
+        gst_ffmpeg_smpfmt_to_caps (context->sample_fmt, context, codec,
+        codec_id);
   } else {
-    GstCaps *temp;
-    enum AVSampleFormat i;
-    AVCodecContext ctx = { 0, };
-
-    ctx.channels = -1;
-    caps = gst_caps_new_empty ();
-    for (i = 0; i <= AV_SAMPLE_FMT_DBL; i++) {
-      temp = gst_ffmpeg_smpfmt_to_caps (i, encode ? &ctx : NULL, codec_id);
-      if (temp != NULL) {
-        gst_caps_append (caps, temp);
-      }
-    }
+    caps = gst_ff_aud_caps_new (context, codec, codec_id, encode, "audio/x-raw",
+        "layout", G_TYPE_STRING, "interleaved", NULL);
+    if (!caps_has_field (caps, "format"))
+      gst_ffmpeg_audio_set_sample_fmts (caps,
+          codec ? codec->sample_fmts : NULL);
   }
+
   return caps;
 }
 
@@ -1887,50 +2213,12 @@ gst_ffmpeg_codectype_to_video_caps (AVCodecContext * context,
   if (context) {
     caps = gst_ffmpeg_pixfmt_to_caps (context->pix_fmt, context, codec_id);
   } else {
-    GstCaps *temp;
-    enum PixelFormat i;
-    AVCodecContext ctx = { 0, };
-
-    caps = gst_caps_new_empty ();
-    for (i = 0; i < PIX_FMT_NB; i++) {
-      ctx.width = -1;
-      ctx.pix_fmt = i;
-      temp = gst_ffmpeg_pixfmt_to_caps (i, encode ? &ctx : NULL, codec_id);
-      if (temp != NULL) {
-        gst_caps_append (caps, temp);
-      }
-    }
+    caps =
+        gst_ff_vid_caps_new (context, codec, codec_id, encode, "video/x-raw",
+        NULL);
+    if (!caps_has_field (caps, "format"))
+      gst_ffmpeg_video_set_pix_fmts (caps, codec ? codec->pix_fmts : NULL);
   }
-  return caps;
-}
-
-/* Convert a FFMPEG codec Type and optional AVCodecContext
- * to a GstCaps. If the context is ommitted, no fixed values
- * for video/audio size will be included in the GstCaps
- *
- * AVMediaType is primarily meant for uncompressed data GstCaps!
- */
-
-GstCaps *
-gst_ffmpeg_codectype_to_caps (enum AVMediaType codec_type,
-    AVCodecContext * context, enum CodecID codec_id, gboolean encode)
-{
-  GstCaps *caps;
-
-  switch (codec_type) {
-    case AVMEDIA_TYPE_VIDEO:
-      caps =
-          gst_ffmpeg_codectype_to_video_caps (context, codec_id, encode, NULL);
-      break;
-    case AVMEDIA_TYPE_AUDIO:
-      caps =
-          gst_ffmpeg_codectype_to_audio_caps (context, codec_id, encode, NULL);
-      break;
-    default:
-      caps = NULL;
-      break;
-  }
-
   return caps;
 }
 
@@ -2032,8 +2320,6 @@ gst_ffmpeg_caps_to_pixfmt (const GstCaps * caps,
         1. * context->sample_aspect_ratio.den /
         context->sample_aspect_ratio.num);
   }
-
-  gst_ffmpeg_get_palette (caps, context);
 
   if (!raw)
     return;
@@ -2182,6 +2468,11 @@ static const PixToFmt pixtofmttable[] = {
   {GST_VIDEO_FORMAT_I420_10BE, PIX_FMT_YUV420P10BE},
   {GST_VIDEO_FORMAT_I422_10LE, PIX_FMT_YUV422P10LE},
   {GST_VIDEO_FORMAT_I422_10BE, PIX_FMT_YUV422P10BE},
+  {GST_VIDEO_FORMAT_Y444_10LE, PIX_FMT_YUV444P10LE},
+  {GST_VIDEO_FORMAT_Y444_10BE, PIX_FMT_YUV444P10BE},
+  {GST_VIDEO_FORMAT_GBR, PIX_FMT_GBRP},
+  {GST_VIDEO_FORMAT_GBR_10LE, PIX_FMT_GBRP10LE},
+  {GST_VIDEO_FORMAT_GBR_10BE, PIX_FMT_GBRP10BE},
 };
 
 GstVideoFormat
@@ -2193,7 +2484,7 @@ gst_ffmpeg_pixfmt_to_videoformat (enum PixelFormat pixfmt)
     if (pixtofmttable[i].pixfmt == pixfmt)
       return pixtofmttable[i].format;
 
-  GST_WARNING ("Unknown pixel format %d", pixfmt);
+  GST_DEBUG ("Unknown pixel format %d", pixfmt);
   return GST_VIDEO_FORMAT_UNKNOWN;
 }
 
@@ -2228,6 +2519,112 @@ gst_ffmpeg_videoinfo_to_context (GstVideoInfo * info, AVCodecContext * context)
 
   context->pix_fmt =
       gst_ffmpeg_videoformat_to_pixfmt (GST_VIDEO_INFO_FORMAT (info));
+}
+
+void
+gst_ffmpeg_audioinfo_to_context (GstAudioInfo * info, AVCodecContext * context)
+{
+  const AVCodec *codec;
+  const enum AVSampleFormat *smpl_fmts;
+  enum AVSampleFormat smpl_fmt = -1;
+
+  context->channels = info->channels;
+  context->sample_rate = info->rate;
+  context->channel_layout =
+      gst_ffmpeg_channel_positions_to_layout (info->position, info->channels);
+
+  codec = context->codec;
+
+  smpl_fmts = codec->sample_fmts;
+
+  switch (info->finfo->format) {
+    case GST_AUDIO_FORMAT_F32:
+      if (smpl_fmts) {
+        while (*smpl_fmts != -1) {
+          if (*smpl_fmts == AV_SAMPLE_FMT_FLT) {
+            smpl_fmt = *smpl_fmts;
+            break;
+          } else if (*smpl_fmts == AV_SAMPLE_FMT_FLTP) {
+            smpl_fmt = *smpl_fmts;
+          }
+
+          smpl_fmts++;
+        }
+      } else {
+        smpl_fmt = AV_SAMPLE_FMT_FLT;
+      }
+      break;
+    case GST_AUDIO_FORMAT_F64:
+      if (smpl_fmts) {
+        while (*smpl_fmts != -1) {
+          if (*smpl_fmts == AV_SAMPLE_FMT_DBL) {
+            smpl_fmt = *smpl_fmts;
+            break;
+          } else if (*smpl_fmts == AV_SAMPLE_FMT_DBLP) {
+            smpl_fmt = *smpl_fmts;
+          }
+
+          smpl_fmts++;
+        }
+      } else {
+        smpl_fmt = AV_SAMPLE_FMT_DBL;
+      }
+      break;
+    case GST_AUDIO_FORMAT_S32:
+      if (smpl_fmts) {
+        while (*smpl_fmts != -1) {
+          if (*smpl_fmts == AV_SAMPLE_FMT_S32) {
+            smpl_fmt = *smpl_fmts;
+            break;
+          } else if (*smpl_fmts == AV_SAMPLE_FMT_S32P) {
+            smpl_fmt = *smpl_fmts;
+          }
+
+          smpl_fmts++;
+        }
+      } else {
+        smpl_fmt = AV_SAMPLE_FMT_S32;
+      }
+      break;
+    case GST_AUDIO_FORMAT_S16:
+      if (smpl_fmts) {
+        while (*smpl_fmts != -1) {
+          if (*smpl_fmts == AV_SAMPLE_FMT_S16) {
+            smpl_fmt = *smpl_fmts;
+            break;
+          } else if (*smpl_fmts == AV_SAMPLE_FMT_S16P) {
+            smpl_fmt = *smpl_fmts;
+          }
+
+          smpl_fmts++;
+        }
+      } else {
+        smpl_fmt = AV_SAMPLE_FMT_S16;
+      }
+      break;
+    case GST_AUDIO_FORMAT_U8:
+      if (smpl_fmts) {
+        while (*smpl_fmts != -1) {
+          if (*smpl_fmts == AV_SAMPLE_FMT_U8) {
+            smpl_fmt = *smpl_fmts;
+            break;
+          } else if (*smpl_fmts == AV_SAMPLE_FMT_U8P) {
+            smpl_fmt = *smpl_fmts;
+          }
+
+          smpl_fmts++;
+        }
+      } else {
+        smpl_fmt = AV_SAMPLE_FMT_U8;
+      }
+      break;
+    default:
+      break;
+  }
+
+  g_assert (smpl_fmt != -1);
+
+  context->sample_fmt = smpl_fmt;
 }
 
 /* Convert a GstCaps and a FFMPEG codec Type to a
@@ -2382,7 +2779,7 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
       av_free (context->extradata);
 
 #if 0
-    if (codec_id == CODEC_ID_H264) {
+    if (codec_id == AV_CODEC_ID_H264) {
       guint extrasize;
 
       GST_DEBUG ("copy, escaping codec_data %d", size);
@@ -2412,15 +2809,15 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
     }
 
     /* Hack for VC1. Sometimes the first (length) byte is 0 for some files */
-    if (codec_id == CODEC_ID_VC1 && map.size > 0 && map.data[0] == 0) {
+    if (codec_id == AV_CODEC_ID_VC1 && map.size > 0 && map.data[0] == 0) {
       context->extradata[0] = (guint8) map.size;
     }
 
     GST_DEBUG ("have codec data of size %" G_GSIZE_FORMAT, map.size);
 
     gst_buffer_unmap (buf, &map);
-  } else if (context->extradata == NULL && codec_id != CODEC_ID_AAC_LATM &&
-      codec_id != CODEC_ID_FLAC) {
+  } else if (context->extradata == NULL && codec_id != AV_CODEC_ID_AAC_LATM &&
+      codec_id != AV_CODEC_ID_FLAC) {
     /* no extradata, alloc dummy with 0 sized, some codecs insist on reading
      * extradata anyway which makes then segfault. */
     context->extradata =
@@ -2430,7 +2827,7 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
   }
 
   switch (codec_id) {
-    case CODEC_ID_MPEG4:
+    case AV_CODEC_ID_MPEG4:
     {
       const gchar *mime = gst_structure_get_name (str);
 
@@ -2445,7 +2842,7 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
     }
       break;
 
-    case CODEC_ID_SVQ3:
+    case AV_CODEC_ID_SVQ3:
       /* FIXME: this is a workaround for older gst-plugins releases
        * (<= 0.8.9). This should be removed at some point, because
        * it causes wrong decoded frame order. */
@@ -2478,11 +2875,11 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
       }
       break;
 
-    case CODEC_ID_MSRLE:
-    case CODEC_ID_QTRLE:
-    case CODEC_ID_TSCC:
-    case CODEC_ID_CSCD:
-    case CODEC_ID_APE:
+    case AV_CODEC_ID_MSRLE:
+    case AV_CODEC_ID_QTRLE:
+    case AV_CODEC_ID_TSCC:
+    case AV_CODEC_ID_CSCD:
+    case AV_CODEC_ID_APE:
     {
       gint depth;
 
@@ -2495,10 +2892,10 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
     }
       break;
 
-    case CODEC_ID_RV10:
-    case CODEC_ID_RV20:
-    case CODEC_ID_RV30:
-    case CODEC_ID_RV40:
+    case AV_CODEC_ID_RV10:
+    case AV_CODEC_ID_RV20:
+    case AV_CODEC_ID_RV30:
+    case AV_CODEC_ID_RV40:
     {
       gint format;
 
@@ -2507,10 +2904,10 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
 
       break;
     }
-    case CODEC_ID_COOK:
-    case CODEC_ID_RA_288:
-    case CODEC_ID_RA_144:
-    case CODEC_ID_SIPR:
+    case AV_CODEC_ID_COOK:
+    case AV_CODEC_ID_RA_288:
+    case AV_CODEC_ID_RA_144:
+    case AV_CODEC_ID_SIPR:
     {
       gint leaf_size;
       gint bitrate;
@@ -2520,12 +2917,12 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
       if (gst_structure_get_int (str, "bitrate", &bitrate))
         context->bit_rate = bitrate;
     }
-    case CODEC_ID_ALAC:
+    case AV_CODEC_ID_ALAC:
       gst_structure_get_int (str, "samplesize",
           &context->bits_per_coded_sample);
       break;
 
-    case CODEC_ID_DVVIDEO:
+    case AV_CODEC_ID_DVVIDEO:
     {
       const gchar *format;
 
@@ -2551,7 +2948,7 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
         GST_WARNING ("No specified format");
       break;
     }
-    case CODEC_ID_H263P:
+    case AV_CODEC_ID_H263P:
     {
       gboolean val;
 
@@ -2570,7 +2967,7 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
         context->flags &= ~CODEC_FLAG_LOOP_FILTER;
       break;
     }
-    case CODEC_ID_ADPCM_G726:
+    case AV_CODEC_ID_ADPCM_G726:
     {
       const gchar *layout;
 
@@ -2593,7 +2990,8 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
   /* common properties (width, height, fps) */
   switch (codec_type) {
     case AVMEDIA_TYPE_VIDEO:
-      gst_ffmpeg_caps_to_pixfmt (caps, context, codec_id == CODEC_ID_RAWVIDEO);
+      gst_ffmpeg_caps_to_pixfmt (caps, context,
+          codec_id == AV_CODEC_ID_RAWVIDEO);
       break;
     case AVMEDIA_TYPE_AUDIO:
       gst_ffmpeg_caps_to_smpfmt (caps, context, FALSE);
@@ -2604,11 +3002,11 @@ gst_ffmpeg_caps_with_codecid (enum CodecID codec_id,
 
   /* fixup of default settings */
   switch (codec_id) {
-    case CODEC_ID_QCELP:
+    case AV_CODEC_ID_QCELP:
       /* QCELP is always mono, no matter what the caps say */
       context->channels = 1;
       break;
-    case CODEC_ID_ADPCM_G726:
+    case AV_CODEC_ID_ADPCM_G726:
       if (context->sample_rate && context->bit_rate)
         context->bits_per_coded_sample =
             context->bit_rate / context->sample_rate;
@@ -2713,6 +3111,8 @@ gst_ffmpeg_formatid_to_caps (const gchar * format_name)
     caps = gst_caps_from_string ("video/webm");
   } else if (!strcmp (format_name, "voc")) {
     caps = gst_caps_from_string ("audio/x-voc");
+  } else if (!strcmp (format_name, "pva")) {
+    caps = gst_caps_from_string ("video/x-pva");
   } else {
     gchar *name;
 
@@ -2731,158 +3131,178 @@ gst_ffmpeg_formatid_get_codecids (const gchar * format_name,
     AVOutputFormat * plugin)
 {
   static enum CodecID tmp_vlist[] = {
-    CODEC_ID_NONE,
-    CODEC_ID_NONE
+    AV_CODEC_ID_NONE,
+    AV_CODEC_ID_NONE
   };
   static enum CodecID tmp_alist[] = {
-    CODEC_ID_NONE,
-    CODEC_ID_NONE
+    AV_CODEC_ID_NONE,
+    AV_CODEC_ID_NONE
   };
 
   GST_LOG ("format_name : %s", format_name);
 
   if (!strcmp (format_name, "mp4")) {
     static enum CodecID mp4_video_list[] = {
-      CODEC_ID_MPEG4, CODEC_ID_H264,
-      CODEC_ID_MJPEG,
-      CODEC_ID_NONE
+      AV_CODEC_ID_MPEG4, AV_CODEC_ID_H264,
+      AV_CODEC_ID_MJPEG,
+      AV_CODEC_ID_NONE
     };
     static enum CodecID mp4_audio_list[] = {
-      CODEC_ID_AAC, CODEC_ID_MP3,
-      CODEC_ID_NONE
+      AV_CODEC_ID_AAC, AV_CODEC_ID_MP3,
+      AV_CODEC_ID_NONE
     };
 
     *video_codec_list = mp4_video_list;
     *audio_codec_list = mp4_audio_list;
   } else if (!strcmp (format_name, "mpeg")) {
-    static enum CodecID mpeg_video_list[] = { CODEC_ID_MPEG1VIDEO,
-      CODEC_ID_MPEG2VIDEO,
-      CODEC_ID_H264,
-      CODEC_ID_NONE
+    static enum CodecID mpeg_video_list[] = { AV_CODEC_ID_MPEG1VIDEO,
+      AV_CODEC_ID_MPEG2VIDEO,
+      AV_CODEC_ID_H264,
+      AV_CODEC_ID_NONE
     };
-    static enum CodecID mpeg_audio_list[] = { CODEC_ID_MP1,
-      CODEC_ID_MP2,
-      CODEC_ID_MP3,
-      CODEC_ID_NONE
+    static enum CodecID mpeg_audio_list[] = { AV_CODEC_ID_MP1,
+      AV_CODEC_ID_MP2,
+      AV_CODEC_ID_MP3,
+      AV_CODEC_ID_NONE
     };
 
     *video_codec_list = mpeg_video_list;
     *audio_codec_list = mpeg_audio_list;
   } else if (!strcmp (format_name, "dvd")) {
-    static enum CodecID mpeg_video_list[] = { CODEC_ID_MPEG2VIDEO,
-      CODEC_ID_NONE
+    static enum CodecID mpeg_video_list[] = { AV_CODEC_ID_MPEG2VIDEO,
+      AV_CODEC_ID_NONE
     };
-    static enum CodecID mpeg_audio_list[] = { CODEC_ID_MP2,
-      CODEC_ID_AC3,
-      CODEC_ID_DTS,
-      CODEC_ID_PCM_S16BE,
-      CODEC_ID_NONE
+    static enum CodecID mpeg_audio_list[] = { AV_CODEC_ID_MP2,
+      AV_CODEC_ID_AC3,
+      AV_CODEC_ID_DTS,
+      AV_CODEC_ID_PCM_S16BE,
+      AV_CODEC_ID_NONE
     };
 
     *video_codec_list = mpeg_video_list;
     *audio_codec_list = mpeg_audio_list;
   } else if (!strcmp (format_name, "mpegts")) {
-    static enum CodecID mpegts_video_list[] = { CODEC_ID_MPEG1VIDEO,
-      CODEC_ID_MPEG2VIDEO,
-      CODEC_ID_H264,
-      CODEC_ID_NONE
+    static enum CodecID mpegts_video_list[] = { AV_CODEC_ID_MPEG1VIDEO,
+      AV_CODEC_ID_MPEG2VIDEO,
+      AV_CODEC_ID_H264,
+      AV_CODEC_ID_NONE
     };
-    static enum CodecID mpegts_audio_list[] = { CODEC_ID_MP2,
-      CODEC_ID_MP3,
-      CODEC_ID_AC3,
-      CODEC_ID_DTS,
-      CODEC_ID_AAC,
-      CODEC_ID_NONE
+    static enum CodecID mpegts_audio_list[] = { AV_CODEC_ID_MP2,
+      AV_CODEC_ID_MP3,
+      AV_CODEC_ID_AC3,
+      AV_CODEC_ID_DTS,
+      AV_CODEC_ID_AAC,
+      AV_CODEC_ID_NONE
     };
 
     *video_codec_list = mpegts_video_list;
     *audio_codec_list = mpegts_audio_list;
   } else if (!strcmp (format_name, "vob")) {
     static enum CodecID vob_video_list[] =
-        { CODEC_ID_MPEG2VIDEO, CODEC_ID_NONE };
-    static enum CodecID vob_audio_list[] = { CODEC_ID_MP2, CODEC_ID_AC3,
-      CODEC_ID_DTS, CODEC_ID_NONE
+        { AV_CODEC_ID_MPEG2VIDEO, AV_CODEC_ID_NONE };
+    static enum CodecID vob_audio_list[] = { AV_CODEC_ID_MP2, AV_CODEC_ID_AC3,
+      AV_CODEC_ID_DTS, AV_CODEC_ID_NONE
     };
 
     *video_codec_list = vob_video_list;
     *audio_codec_list = vob_audio_list;
   } else if (!strcmp (format_name, "flv")) {
-    static enum CodecID flv_video_list[] = { CODEC_ID_FLV1, CODEC_ID_NONE };
-    static enum CodecID flv_audio_list[] = { CODEC_ID_MP3, CODEC_ID_NONE };
+    static enum CodecID flv_video_list[] =
+        { AV_CODEC_ID_FLV1, AV_CODEC_ID_NONE };
+    static enum CodecID flv_audio_list[] =
+        { AV_CODEC_ID_MP3, AV_CODEC_ID_NONE };
 
     *video_codec_list = flv_video_list;
     *audio_codec_list = flv_audio_list;
   } else if (!strcmp (format_name, "asf")) {
     static enum CodecID asf_video_list[] =
-        { CODEC_ID_WMV1, CODEC_ID_WMV2, CODEC_ID_MSMPEG4V3, CODEC_ID_NONE };
+        { AV_CODEC_ID_WMV1, AV_CODEC_ID_WMV2, AV_CODEC_ID_MSMPEG4V3,
+      AV_CODEC_ID_NONE
+    };
     static enum CodecID asf_audio_list[] =
-        { CODEC_ID_WMAV1, CODEC_ID_WMAV2, CODEC_ID_MP3, CODEC_ID_NONE };
+        { AV_CODEC_ID_WMAV1, AV_CODEC_ID_WMAV2, AV_CODEC_ID_MP3,
+      AV_CODEC_ID_NONE
+    };
 
     *video_codec_list = asf_video_list;
     *audio_codec_list = asf_audio_list;
   } else if (!strcmp (format_name, "dv")) {
-    static enum CodecID dv_video_list[] = { CODEC_ID_DVVIDEO, CODEC_ID_NONE };
-    static enum CodecID dv_audio_list[] = { CODEC_ID_PCM_S16LE, CODEC_ID_NONE };
+    static enum CodecID dv_video_list[] =
+        { AV_CODEC_ID_DVVIDEO, AV_CODEC_ID_NONE };
+    static enum CodecID dv_audio_list[] =
+        { AV_CODEC_ID_PCM_S16LE, AV_CODEC_ID_NONE };
 
     *video_codec_list = dv_video_list;
     *audio_codec_list = dv_audio_list;
   } else if (!strcmp (format_name, "mov")) {
     static enum CodecID mov_video_list[] = {
-      CODEC_ID_SVQ1, CODEC_ID_SVQ3, CODEC_ID_MPEG4,
-      CODEC_ID_H263, CODEC_ID_H263P,
-      CODEC_ID_H264, CODEC_ID_DVVIDEO,
-      CODEC_ID_MJPEG,
-      CODEC_ID_NONE
+      AV_CODEC_ID_SVQ1, AV_CODEC_ID_SVQ3, AV_CODEC_ID_MPEG4,
+      AV_CODEC_ID_H263, AV_CODEC_ID_H263P,
+      AV_CODEC_ID_H264, AV_CODEC_ID_DVVIDEO,
+      AV_CODEC_ID_MJPEG,
+      AV_CODEC_ID_NONE
     };
     static enum CodecID mov_audio_list[] = {
-      CODEC_ID_PCM_MULAW, CODEC_ID_PCM_ALAW, CODEC_ID_ADPCM_IMA_QT,
-      CODEC_ID_MACE3, CODEC_ID_MACE6, CODEC_ID_AAC,
-      CODEC_ID_AMR_NB, CODEC_ID_AMR_WB,
-      CODEC_ID_PCM_S16BE, CODEC_ID_PCM_S16LE,
-      CODEC_ID_MP3, CODEC_ID_NONE
+      AV_CODEC_ID_PCM_MULAW, AV_CODEC_ID_PCM_ALAW, AV_CODEC_ID_ADPCM_IMA_QT,
+      AV_CODEC_ID_MACE3, AV_CODEC_ID_MACE6, AV_CODEC_ID_AAC,
+      AV_CODEC_ID_AMR_NB, AV_CODEC_ID_AMR_WB,
+      AV_CODEC_ID_PCM_S16BE, AV_CODEC_ID_PCM_S16LE,
+      AV_CODEC_ID_MP3, AV_CODEC_ID_NONE
     };
 
     *video_codec_list = mov_video_list;
     *audio_codec_list = mov_audio_list;
   } else if ((!strcmp (format_name, "3gp") || !strcmp (format_name, "3g2"))) {
     static enum CodecID tgp_video_list[] = {
-      CODEC_ID_MPEG4, CODEC_ID_H263, CODEC_ID_H263P, CODEC_ID_H264,
-      CODEC_ID_NONE
+      AV_CODEC_ID_MPEG4, AV_CODEC_ID_H263, AV_CODEC_ID_H263P, AV_CODEC_ID_H264,
+      AV_CODEC_ID_NONE
     };
     static enum CodecID tgp_audio_list[] = {
-      CODEC_ID_AMR_NB, CODEC_ID_AMR_WB,
-      CODEC_ID_AAC,
-      CODEC_ID_NONE
+      AV_CODEC_ID_AMR_NB, AV_CODEC_ID_AMR_WB,
+      AV_CODEC_ID_AAC,
+      AV_CODEC_ID_NONE
     };
 
     *video_codec_list = tgp_video_list;
     *audio_codec_list = tgp_audio_list;
   } else if (!strcmp (format_name, "mmf")) {
     static enum CodecID mmf_audio_list[] = {
-      CODEC_ID_ADPCM_YAMAHA, CODEC_ID_NONE
+      AV_CODEC_ID_ADPCM_YAMAHA, AV_CODEC_ID_NONE
     };
     *video_codec_list = NULL;
     *audio_codec_list = mmf_audio_list;
   } else if (!strcmp (format_name, "amr")) {
     static enum CodecID amr_audio_list[] = {
-      CODEC_ID_AMR_NB, CODEC_ID_AMR_WB,
-      CODEC_ID_NONE
+      AV_CODEC_ID_AMR_NB, AV_CODEC_ID_AMR_WB,
+      AV_CODEC_ID_NONE
     };
     *video_codec_list = NULL;
     *audio_codec_list = amr_audio_list;
   } else if (!strcmp (format_name, "gif")) {
     static enum CodecID gif_image_list[] = {
-      CODEC_ID_RAWVIDEO, CODEC_ID_NONE
+      AV_CODEC_ID_RAWVIDEO, AV_CODEC_ID_NONE
     };
     *video_codec_list = gif_image_list;
     *audio_codec_list = NULL;
-  } else if ((plugin->audio_codec != CODEC_ID_NONE) ||
-      (plugin->video_codec != CODEC_ID_NONE)) {
+  } else if ((plugin->audio_codec != AV_CODEC_ID_NONE) ||
+      (plugin->video_codec != AV_CODEC_ID_NONE)) {
     tmp_vlist[0] = plugin->video_codec;
     tmp_alist[0] = plugin->audio_codec;
 
     *video_codec_list = tmp_vlist;
     *audio_codec_list = tmp_alist;
+  } else if ((!strcmp (format_name, "pva"))) {
+    static enum CodecID tgp_video_list[] = {
+      AV_CODEC_ID_MPEG2VIDEO,
+      AV_CODEC_ID_NONE
+    };
+    static enum CodecID tgp_audio_list[] = {
+      AV_CODEC_ID_MP2,
+      AV_CODEC_ID_NONE
+    };
+
+    *video_codec_list = tgp_video_list;
+    *audio_codec_list = tgp_audio_list;
   } else {
     GST_LOG ("Format %s not found", format_name);
     return FALSE;
@@ -2901,19 +3321,19 @@ gst_ffmpeg_formatid_get_codecids (const gchar * format_name,
 enum CodecID
 gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
 {
-  enum CodecID id = CODEC_ID_NONE;
+  enum CodecID id = AV_CODEC_ID_NONE;
   const gchar *mimetype;
   const GstStructure *structure;
   gboolean video = FALSE, audio = FALSE;        /* we want to be sure! */
 
-  g_return_val_if_fail (caps != NULL, CODEC_ID_NONE);
-  g_return_val_if_fail (gst_caps_get_size (caps) == 1, CODEC_ID_NONE);
+  g_return_val_if_fail (caps != NULL, AV_CODEC_ID_NONE);
+  g_return_val_if_fail (gst_caps_get_size (caps) == 1, AV_CODEC_ID_NONE);
   structure = gst_caps_get_structure (caps, 0);
 
   mimetype = gst_structure_get_name (structure);
 
   if (!strcmp (mimetype, "video/x-raw")) {
-    id = CODEC_ID_RAWVIDEO;
+    id = AV_CODEC_ID_RAWVIDEO;
     video = TRUE;
   } else if (!strcmp (mimetype, "audio/x-raw")) {
     GstAudioInfo info;
@@ -2921,59 +3341,59 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (gst_audio_info_from_caps (&info, caps)) {
       switch (GST_AUDIO_INFO_FORMAT (&info)) {
         case GST_AUDIO_FORMAT_S8:
-          id = CODEC_ID_PCM_S8;
+          id = AV_CODEC_ID_PCM_S8;
           break;
         case GST_AUDIO_FORMAT_U8:
-          id = CODEC_ID_PCM_U8;
+          id = AV_CODEC_ID_PCM_U8;
           break;
         case GST_AUDIO_FORMAT_S16LE:
-          id = CODEC_ID_PCM_S16LE;
+          id = AV_CODEC_ID_PCM_S16LE;
           break;
         case GST_AUDIO_FORMAT_S16BE:
-          id = CODEC_ID_PCM_S16BE;
+          id = AV_CODEC_ID_PCM_S16BE;
           break;
         case GST_AUDIO_FORMAT_U16LE:
-          id = CODEC_ID_PCM_U16LE;
+          id = AV_CODEC_ID_PCM_U16LE;
           break;
         case GST_AUDIO_FORMAT_U16BE:
-          id = CODEC_ID_PCM_U16BE;
+          id = AV_CODEC_ID_PCM_U16BE;
           break;
         default:
           break;
       }
-      if (id != CODEC_ID_NONE)
+      if (id != AV_CODEC_ID_NONE)
         audio = TRUE;
     }
   } else if (!strcmp (mimetype, "audio/x-mulaw")) {
-    id = CODEC_ID_PCM_MULAW;
+    id = AV_CODEC_ID_PCM_MULAW;
     audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-alaw")) {
-    id = CODEC_ID_PCM_ALAW;
+    id = AV_CODEC_ID_PCM_ALAW;
     audio = TRUE;
   } else if (!strcmp (mimetype, "video/x-dv")) {
     gboolean sys_strm;
 
     if (gst_structure_get_boolean (structure, "systemstream", &sys_strm) &&
         !sys_strm) {
-      id = CODEC_ID_DVVIDEO;
+      id = AV_CODEC_ID_DVVIDEO;
       video = TRUE;
     }
   } else if (!strcmp (mimetype, "audio/x-dv")) {        /* ??? */
-    id = CODEC_ID_DVAUDIO;
+    id = AV_CODEC_ID_DVAUDIO;
     audio = TRUE;
   } else if (!strcmp (mimetype, "video/x-h263")) {
     const gchar *h263version =
         gst_structure_get_string (structure, "h263version");
     if (h263version && !strcmp (h263version, "h263p"))
-      id = CODEC_ID_H263P;
+      id = AV_CODEC_ID_H263P;
     else
-      id = CODEC_ID_H263;
+      id = AV_CODEC_ID_H263;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-intel-h263")) {
-    id = CODEC_ID_H263I;
+    id = AV_CODEC_ID_H263I;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-h261")) {
-    id = CODEC_ID_H261;
+    id = AV_CODEC_ID_H261;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/mpeg")) {
     gboolean sys_strm;
@@ -2984,23 +3404,23 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
         !sys_strm) {
       switch (mpegversion) {
         case 1:
-          id = CODEC_ID_MPEG1VIDEO;
+          id = AV_CODEC_ID_MPEG1VIDEO;
           break;
         case 2:
-          id = CODEC_ID_MPEG2VIDEO;
+          id = AV_CODEC_ID_MPEG2VIDEO;
           break;
         case 4:
-          id = CODEC_ID_MPEG4;
+          id = AV_CODEC_ID_MPEG4;
           break;
       }
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       video = TRUE;
   } else if (!strcmp (mimetype, "image/jpeg")) {
-    id = CODEC_ID_MJPEG;        /* A... B... */
+    id = AV_CODEC_ID_MJPEG;     /* A... B... */
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-jpeg-b")) {
-    id = CODEC_ID_MJPEGB;
+    id = AV_CODEC_ID_MJPEGB;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-wmv")) {
     gint wmvversion = 0;
@@ -3008,33 +3428,33 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (gst_structure_get_int (structure, "wmvversion", &wmvversion)) {
       switch (wmvversion) {
         case 1:
-          id = CODEC_ID_WMV1;
+          id = AV_CODEC_ID_WMV1;
           break;
         case 2:
-          id = CODEC_ID_WMV2;
+          id = AV_CODEC_ID_WMV2;
           break;
         case 3:
         {
           const gchar *format;
 
           /* WMV3 unless the fourcc exists and says otherwise */
-          id = CODEC_ID_WMV3;
+          id = AV_CODEC_ID_WMV3;
 
           if ((format = gst_structure_get_string (structure, "format")) &&
               (g_str_equal (format, "WVC1") || g_str_equal (format, "WMVA")))
-            id = CODEC_ID_VC1;
+            id = AV_CODEC_ID_VC1;
 
           break;
         }
       }
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       video = TRUE;
   } else if (!strcmp (mimetype, "audio/x-vorbis")) {
-    id = CODEC_ID_VORBIS;
+    id = AV_CODEC_ID_VORBIS;
     audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-qdm2")) {
-    id = CODEC_ID_QDM2;
+    id = AV_CODEC_ID_QDM2;
     audio = TRUE;
   } else if (!strcmp (mimetype, "audio/mpeg")) {
     gint layer = 0;
@@ -3044,34 +3464,34 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
       switch (mpegversion) {
         case 2:                /* ffmpeg uses faad for both... */
         case 4:
-          id = CODEC_ID_AAC;
+          id = AV_CODEC_ID_AAC;
           break;
         case 1:
           if (gst_structure_get_int (structure, "layer", &layer)) {
             switch (layer) {
               case 1:
-                id = CODEC_ID_MP1;
+                id = AV_CODEC_ID_MP1;
                 break;
               case 2:
-                id = CODEC_ID_MP2;
+                id = AV_CODEC_ID_MP2;
                 break;
               case 3:
-                id = CODEC_ID_MP3;
+                id = AV_CODEC_ID_MP3;
                 break;
             }
           }
       }
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-musepack")) {
     gint streamversion = -1;
 
     if (gst_structure_get_int (structure, "streamversion", &streamversion)) {
       if (streamversion == 7)
-        id = CODEC_ID_MUSEPACK7;
+        id = AV_CODEC_ID_MUSEPACK7;
     } else {
-      id = CODEC_ID_MUSEPACK7;
+      id = AV_CODEC_ID_MUSEPACK7;
     }
   } else if (!strcmp (mimetype, "audio/x-wma")) {
     gint wmaversion = 0;
@@ -3079,36 +3499,36 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (gst_structure_get_int (structure, "wmaversion", &wmaversion)) {
       switch (wmaversion) {
         case 1:
-          id = CODEC_ID_WMAV1;
+          id = AV_CODEC_ID_WMAV1;
           break;
         case 2:
-          id = CODEC_ID_WMAV2;
+          id = AV_CODEC_ID_WMAV2;
           break;
         case 3:
-          id = CODEC_ID_WMAPRO;
+          id = AV_CODEC_ID_WMAPRO;
           break;
       }
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-wms")) {
-    id = CODEC_ID_WMAVOICE;
+    id = AV_CODEC_ID_WMAVOICE;
     audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-ac3")) {
-    id = CODEC_ID_AC3;
+    id = AV_CODEC_ID_AC3;
     audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-eac3")) {
-    id = CODEC_ID_EAC3;
+    id = AV_CODEC_ID_EAC3;
     audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-vnd.sony.atrac3") ||
       !strcmp (mimetype, "audio/atrac3")) {
-    id = CODEC_ID_ATRAC3;
+    id = AV_CODEC_ID_ATRAC3;
     audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-dts")) {
-    id = CODEC_ID_DTS;
+    id = AV_CODEC_ID_DTS;
     audio = TRUE;
   } else if (!strcmp (mimetype, "application/x-ape")) {
-    id = CODEC_ID_APE;
+    id = AV_CODEC_ID_APE;
     audio = TRUE;
   } else if (!strcmp (mimetype, "video/x-msmpeg")) {
     gint msmpegversion = 0;
@@ -3116,17 +3536,17 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (gst_structure_get_int (structure, "msmpegversion", &msmpegversion)) {
       switch (msmpegversion) {
         case 41:
-          id = CODEC_ID_MSMPEG4V1;
+          id = AV_CODEC_ID_MSMPEG4V1;
           break;
         case 42:
-          id = CODEC_ID_MSMPEG4V2;
+          id = AV_CODEC_ID_MSMPEG4V2;
           break;
         case 43:
-          id = CODEC_ID_MSMPEG4V3;
+          id = AV_CODEC_ID_MSMPEG4V3;
           break;
       }
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       video = TRUE;
   } else if (!strcmp (mimetype, "video/x-svq")) {
     gint svqversion = 0;
@@ -3134,17 +3554,17 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (gst_structure_get_int (structure, "svqversion", &svqversion)) {
       switch (svqversion) {
         case 1:
-          id = CODEC_ID_SVQ1;
+          id = AV_CODEC_ID_SVQ1;
           break;
         case 3:
-          id = CODEC_ID_SVQ3;
+          id = AV_CODEC_ID_SVQ3;
           break;
       }
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       video = TRUE;
   } else if (!strcmp (mimetype, "video/x-huffyuv")) {
-    id = CODEC_ID_HUFFYUV;
+    id = AV_CODEC_ID_HUFFYUV;
     video = TRUE;
   } else if (!strcmp (mimetype, "audio/x-mace")) {
     gint maceversion = 0;
@@ -3152,38 +3572,38 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (gst_structure_get_int (structure, "maceversion", &maceversion)) {
       switch (maceversion) {
         case 3:
-          id = CODEC_ID_MACE3;
+          id = AV_CODEC_ID_MACE3;
           break;
         case 6:
-          id = CODEC_ID_MACE6;
+          id = AV_CODEC_ID_MACE6;
           break;
       }
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       audio = TRUE;
   } else if (!strcmp (mimetype, "video/x-theora")) {
-    id = CODEC_ID_THEORA;
+    id = AV_CODEC_ID_THEORA;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-vp3")) {
-    id = CODEC_ID_VP3;
+    id = AV_CODEC_ID_VP3;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-vp5")) {
-    id = CODEC_ID_VP5;
+    id = AV_CODEC_ID_VP5;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-vp6")) {
-    id = CODEC_ID_VP6;
+    id = AV_CODEC_ID_VP6;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-vp6-flash")) {
-    id = CODEC_ID_VP6F;
+    id = AV_CODEC_ID_VP6F;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-vp6-alpha")) {
-    id = CODEC_ID_VP6A;
+    id = AV_CODEC_ID_VP6A;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-vp8")) {
-    id = CODEC_ID_VP8;
+    id = AV_CODEC_ID_VP8;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-flash-screen")) {
-    id = CODEC_ID_FLASHSV;
+    id = AV_CODEC_ID_FLASHSV;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-indeo")) {
     gint indeoversion = 0;
@@ -3191,19 +3611,19 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (gst_structure_get_int (structure, "indeoversion", &indeoversion)) {
       switch (indeoversion) {
         case 5:
-          id = CODEC_ID_INDEO5;
+          id = AV_CODEC_ID_INDEO5;
           break;
         case 4:
-          id = CODEC_ID_INDEO4;
+          id = AV_CODEC_ID_INDEO4;
           break;
         case 3:
-          id = CODEC_ID_INDEO3;
+          id = AV_CODEC_ID_INDEO3;
           break;
         case 2:
-          id = CODEC_ID_INDEO2;
+          id = AV_CODEC_ID_INDEO2;
           break;
       }
-      if (id != CODEC_ID_NONE)
+      if (id != AV_CODEC_ID_NONE)
         video = TRUE;
     }
   } else if (!strcmp (mimetype, "video/x-divx")) {
@@ -3212,28 +3632,28 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (gst_structure_get_int (structure, "divxversion", &divxversion)) {
       switch (divxversion) {
         case 3:
-          id = CODEC_ID_MSMPEG4V3;
+          id = AV_CODEC_ID_MSMPEG4V3;
           break;
         case 4:
         case 5:
-          id = CODEC_ID_MPEG4;
+          id = AV_CODEC_ID_MPEG4;
           break;
       }
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       video = TRUE;
   } else if (!strcmp (mimetype, "video/x-3ivx")) {
-    id = CODEC_ID_MPEG4;
+    id = AV_CODEC_ID_MPEG4;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-xvid")) {
-    id = CODEC_ID_MPEG4;
+    id = AV_CODEC_ID_MPEG4;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-ffv")) {
     gint ffvversion = 0;
 
     if (gst_structure_get_int (structure, "ffvversion", &ffvversion) &&
         ffvversion == 1) {
-      id = CODEC_ID_FFV1;
+      id = AV_CODEC_ID_FFV1;
       video = TRUE;
     }
   } else if (!strcmp (mimetype, "audio/x-adpcm")) {
@@ -3243,50 +3663,50 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (layout == NULL) {
       /* break */
     } else if (!strcmp (layout, "quicktime")) {
-      id = CODEC_ID_ADPCM_IMA_QT;
+      id = AV_CODEC_ID_ADPCM_IMA_QT;
     } else if (!strcmp (layout, "microsoft")) {
-      id = CODEC_ID_ADPCM_MS;
+      id = AV_CODEC_ID_ADPCM_MS;
     } else if (!strcmp (layout, "dvi")) {
-      id = CODEC_ID_ADPCM_IMA_WAV;
+      id = AV_CODEC_ID_ADPCM_IMA_WAV;
     } else if (!strcmp (layout, "4xm")) {
-      id = CODEC_ID_ADPCM_4XM;
+      id = AV_CODEC_ID_ADPCM_4XM;
     } else if (!strcmp (layout, "smjpeg")) {
-      id = CODEC_ID_ADPCM_IMA_SMJPEG;
+      id = AV_CODEC_ID_ADPCM_IMA_SMJPEG;
     } else if (!strcmp (layout, "dk3")) {
-      id = CODEC_ID_ADPCM_IMA_DK3;
+      id = AV_CODEC_ID_ADPCM_IMA_DK3;
     } else if (!strcmp (layout, "dk4")) {
-      id = CODEC_ID_ADPCM_IMA_DK4;
+      id = AV_CODEC_ID_ADPCM_IMA_DK4;
     } else if (!strcmp (layout, "westwood")) {
-      id = CODEC_ID_ADPCM_IMA_WS;
+      id = AV_CODEC_ID_ADPCM_IMA_WS;
     } else if (!strcmp (layout, "iss")) {
-      id = CODEC_ID_ADPCM_IMA_ISS;
+      id = AV_CODEC_ID_ADPCM_IMA_ISS;
     } else if (!strcmp (layout, "xa")) {
-      id = CODEC_ID_ADPCM_XA;
+      id = AV_CODEC_ID_ADPCM_XA;
     } else if (!strcmp (layout, "adx")) {
-      id = CODEC_ID_ADPCM_ADX;
+      id = AV_CODEC_ID_ADPCM_ADX;
     } else if (!strcmp (layout, "ea")) {
-      id = CODEC_ID_ADPCM_EA;
+      id = AV_CODEC_ID_ADPCM_EA;
     } else if (!strcmp (layout, "g726")) {
-      id = CODEC_ID_ADPCM_G726;
+      id = AV_CODEC_ID_ADPCM_G726;
     } else if (!strcmp (layout, "g721")) {
-      id = CODEC_ID_ADPCM_G726;
+      id = AV_CODEC_ID_ADPCM_G726;
     } else if (!strcmp (layout, "ct")) {
-      id = CODEC_ID_ADPCM_CT;
+      id = AV_CODEC_ID_ADPCM_CT;
     } else if (!strcmp (layout, "swf")) {
-      id = CODEC_ID_ADPCM_SWF;
+      id = AV_CODEC_ID_ADPCM_SWF;
     } else if (!strcmp (layout, "yamaha")) {
-      id = CODEC_ID_ADPCM_YAMAHA;
+      id = AV_CODEC_ID_ADPCM_YAMAHA;
     } else if (!strcmp (layout, "sbpro2")) {
-      id = CODEC_ID_ADPCM_SBPRO_2;
+      id = AV_CODEC_ID_ADPCM_SBPRO_2;
     } else if (!strcmp (layout, "sbpro3")) {
-      id = CODEC_ID_ADPCM_SBPRO_3;
+      id = AV_CODEC_ID_ADPCM_SBPRO_3;
     } else if (!strcmp (layout, "sbpro4")) {
-      id = CODEC_ID_ADPCM_SBPRO_4;
+      id = AV_CODEC_ID_ADPCM_SBPRO_4;
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       audio = TRUE;
   } else if (!strcmp (mimetype, "video/x-4xm")) {
-    id = CODEC_ID_4XM;
+    id = AV_CODEC_ID_4XM;
     video = TRUE;
   } else if (!strcmp (mimetype, "audio/x-dpcm")) {
     const gchar *layout;
@@ -3295,27 +3715,27 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (!layout) {
       /* .. */
     } else if (!strcmp (layout, "roq")) {
-      id = CODEC_ID_ROQ_DPCM;
+      id = AV_CODEC_ID_ROQ_DPCM;
     } else if (!strcmp (layout, "interplay")) {
-      id = CODEC_ID_INTERPLAY_DPCM;
+      id = AV_CODEC_ID_INTERPLAY_DPCM;
     } else if (!strcmp (layout, "xan")) {
-      id = CODEC_ID_XAN_DPCM;
+      id = AV_CODEC_ID_XAN_DPCM;
     } else if (!strcmp (layout, "sol")) {
-      id = CODEC_ID_SOL_DPCM;
+      id = AV_CODEC_ID_SOL_DPCM;
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-flac")) {
-    id = CODEC_ID_FLAC;
+    id = AV_CODEC_ID_FLAC;
     audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-shorten")) {
-    id = CODEC_ID_SHORTEN;
+    id = AV_CODEC_ID_SHORTEN;
     audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-alac")) {
-    id = CODEC_ID_ALAC;
+    id = AV_CODEC_ID_ALAC;
     audio = TRUE;
   } else if (!strcmp (mimetype, "video/x-cinepak")) {
-    id = CODEC_ID_CINEPAK;
+    id = AV_CODEC_ID_CINEPAK;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-pn-realvideo")) {
     gint rmversion;
@@ -3323,23 +3743,23 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (gst_structure_get_int (structure, "rmversion", &rmversion)) {
       switch (rmversion) {
         case 1:
-          id = CODEC_ID_RV10;
+          id = AV_CODEC_ID_RV10;
           break;
         case 2:
-          id = CODEC_ID_RV20;
+          id = AV_CODEC_ID_RV20;
           break;
         case 3:
-          id = CODEC_ID_RV30;
+          id = AV_CODEC_ID_RV30;
           break;
         case 4:
-          id = CODEC_ID_RV40;
+          id = AV_CODEC_ID_RV40;
           break;
       }
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       video = TRUE;
   } else if (!strcmp (mimetype, "audio/x-sipro")) {
-    id = CODEC_ID_SIPR;
+    id = AV_CODEC_ID_SIPR;
     audio = TRUE;
   } else if (!strcmp (mimetype, "audio/x-pn-realaudio")) {
     gint raversion;
@@ -3347,24 +3767,24 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if (gst_structure_get_int (structure, "raversion", &raversion)) {
       switch (raversion) {
         case 1:
-          id = CODEC_ID_RA_144;
+          id = AV_CODEC_ID_RA_144;
           break;
         case 2:
-          id = CODEC_ID_RA_288;
+          id = AV_CODEC_ID_RA_288;
           break;
         case 8:
-          id = CODEC_ID_COOK;
+          id = AV_CODEC_ID_COOK;
           break;
       }
     }
-    if (id != CODEC_ID_NONE)
+    if (id != AV_CODEC_ID_NONE)
       audio = TRUE;
   } else if (!strcmp (mimetype, "video/x-rle")) {
     const gchar *layout;
 
     if ((layout = gst_structure_get_string (structure, "layout"))) {
       if (!strcmp (layout, "microsoft")) {
-        id = CODEC_ID_MSRLE;
+        id = AV_CODEC_ID_MSRLE;
         video = TRUE;
       }
     }
@@ -3374,11 +3794,11 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if ((gst_structure_get_int (structure, "wcversion", &wcversion))) {
       switch (wcversion) {
         case 3:
-          id = CODEC_ID_XAN_WC3;
+          id = AV_CODEC_ID_XAN_WC3;
           video = TRUE;
           break;
         case 4:
-          id = CODEC_ID_XAN_WC4;
+          id = AV_CODEC_ID_XAN_WC4;
           video = TRUE;
           break;
         default:
@@ -3387,15 +3807,15 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     }
   } else if (!strcmp (mimetype, "audio/AMR")) {
     audio = TRUE;
-    id = CODEC_ID_AMR_NB;
+    id = AV_CODEC_ID_AMR_NB;
   } else if (!strcmp (mimetype, "audio/AMR-WB")) {
-    id = CODEC_ID_AMR_WB;
+    id = AV_CODEC_ID_AMR_WB;
     audio = TRUE;
   } else if (!strcmp (mimetype, "audio/qcelp")) {
-    id = CODEC_ID_QCELP;
+    id = AV_CODEC_ID_QCELP;
     audio = TRUE;
   } else if (!strcmp (mimetype, "video/x-h264")) {
-    id = CODEC_ID_H264;
+    id = AV_CODEC_ID_H264;
     video = TRUE;
   } else if (!strcmp (mimetype, "video/x-flash-video")) {
     gint flvversion = 0;
@@ -3403,7 +3823,7 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     if ((gst_structure_get_int (structure, "flvversion", &flvversion))) {
       switch (flvversion) {
         case 1:
-          id = CODEC_ID_FLV1;
+          id = AV_CODEC_ID_FLV1;
           video = TRUE;
           break;
         default:
@@ -3412,7 +3832,7 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     }
 
   } else if (!strcmp (mimetype, "audio/x-nellymoser")) {
-    id = CODEC_ID_NELLYMOSER;
+    id = AV_CODEC_ID_NELLYMOSER;
     audio = TRUE;
   } else if (!strncmp (mimetype, "audio/x-gst-av-", 15)) {
     gchar ext[16];
@@ -3452,7 +3872,7 @@ gst_ffmpeg_caps_to_codecid (const GstCaps * caps, AVCodecContext * context)
     gst_ffmpeg_caps_with_codecid (id, context->codec_type, caps, context);
   }
 
-  if (id != CODEC_ID_NONE) {
+  if (id != AV_CODEC_ID_NONE) {
     GST_DEBUG ("The id=%d belongs to the caps %" GST_PTR_FORMAT, id, caps);
   } else {
     GST_WARNING ("Couldn't figure out the id for caps %" GST_PTR_FORMAT, caps);

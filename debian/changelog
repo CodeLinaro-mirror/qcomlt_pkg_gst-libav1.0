@@ -1,23 +1,46 @@
-gst-libav1.0 (1.0.10-1) unstable; urgency=low
+gst-libav1.0 (1.1.90-1) experimental; urgency=low
 
-  * New upstream bugfix release.
-  * debian/patches/03_git-2013-04-26.patch,
-    debian/control:
-    + Make it compile with libav 9.
+  * New upstream release candidate:
+    + debian/control:
+      - Build depend on GStreamer and gst-plugins-base >= 1.1.90.
 
- -- Sebastian Dröge <slomo@debian.org>  Fri, 30 Aug 2013 11:01:38 +0200
+ -- Sebastian Dröge <slomo@debian.org>  Thu, 19 Sep 2013 12:56:59 +0200
 
-gst-libav1.0 (1.0.9-1) unstable; urgency=low
+gst-libav1.0 (1.1.4-1) experimental; urgency=low
 
-  * New upstream bugfix release.
+  * New upstream development snapshot:
+    + debian/control:
+      - Build depend on GStreamer and gst-plugins-base >= 1.1.4.
 
- -- Sebastian Dröge <slomo@debian.org>  Fri, 16 Aug 2013 10:55:58 +0200
+ -- Sebastian Dröge <slomo@debian.org>  Fri, 30 Aug 2013 13:10:49 +0200
 
-gst-libav1.0 (1.0.8-1) unstable; urgency=low
+gst-libav1.0 (1.1.3-1) experimental; urgency=low
 
-  * New upstream bugfix release.
+  * New upstream development snapshot:
+    + debian/control:
+      - Build depend on GStreamer and gst-plugins-base >= 1.1.3.
 
- -- Sebastian Dröge <slomo@debian.org>  Sat, 13 Jul 2013 11:39:37 +0200
+ -- Sebastian Dröge <slomo@debian.org>  Tue, 30 Jul 2013 09:00:15 +0200
+
+gst-libav1.0 (1.1.2-1) experimental; urgency=low
+
+  * debian/control,
+    debian/README.Debian,
+    debian/watch:
+    + Replace all occurences of ffmpeg with libav (Closes: #707216).
+  * New upstream development snapshot:
+    + debian/control:
+      - Build depend on GStreamer and gst-plugins-base >= 1.1.2.
+
+ -- Sebastian Dröge <slomo@debian.org>  Wed, 08 May 2013 11:55:06 +0200
+
+gst-libav1.0 (1.0.7-2) experimental; urgency=low
+
+  * Upload of new version using libav 9.
+  * debian/patches/03_git-2013-04-26.patch:
+    + Update patch.
+
+ -- Sebastian Dröge <slomo@debian.org>  Fri, 26 Apr 2013 15:09:18 +0200
 
 gst-libav1.0 (1.0.7-1) unstable; urgency=low
 
@@ -25,11 +48,23 @@ gst-libav1.0 (1.0.7-1) unstable; urgency=low
 
  -- Sebastian Dröge <slomo@debian.org>  Fri, 26 Apr 2013 14:12:26 +0200
 
+gst-libav1.0 (1.0.6-2) experimental; urgency=low
+
+  * Upload of new version using libav 9.
+
+ -- Sebastian Dröge <slomo@debian.org>  Fri, 22 Mar 2013 19:23:35 +0100
+
 gst-libav1.0 (1.0.6-1) unstable; urgency=low
 
   * New upstream bugfix release.
 
  -- Sebastian Dröge <slomo@debian.org>  Fri, 22 Mar 2013 18:30:16 +0100
+
+gst-libav1.0 (1.0.5-2) experimental; urgency=low
+
+  * Upload of new version using libav 9.
+
+ -- Sebastian Dröge <slomo@debian.org>  Tue, 08 Jan 2013 14:01:12 +0100
 
 gst-libav1.0 (1.0.5-1) unstable; urgency=low
 
@@ -37,11 +72,30 @@ gst-libav1.0 (1.0.5-1) unstable; urgency=low
 
  -- Sebastian Dröge <slomo@debian.org>  Tue, 08 Jan 2013 14:00:08 +0100
 
+gst-libav1.0 (1.0.4-2) experimental; urgency=low
+
+  * debian/patches/02_plugin-dependencies.patch:
+    + Update for new libav sonames.
+  * Upload of new version using libav 9.
+
+ -- Sebastian Dröge <slomo@debian.org>  Tue, 18 Dec 2012 12:01:15 +0100
+
 gst-libav1.0 (1.0.4-1) unstable; urgency=low
 
   * New upstream bugfix release.
 
  -- Sebastian Dröge <slomo@debian.org>  Wed, 19 Dec 2012 10:38:34 +0100
+
+gst-libav1.0 (1.0.3-2) experimental; urgency=low
+
+  * debian/control,
+    debian/patches/03_git-2012-12-18.patch:
+    + Port to libav 9 API.
+    + Backport all GIT changes up to today.
+  * debian/patches/04_gstreamer-1.0.patch:
+    + Don't use features new since GStreamer 1.1.
+
+ -- Sebastian Dröge <slomo@debian.org>  Tue, 18 Dec 2012 11:41:55 +0100
 
 gst-libav1.0 (1.0.3-1) unstable; urgency=low
 
