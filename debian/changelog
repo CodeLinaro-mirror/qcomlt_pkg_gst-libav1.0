@@ -1,3 +1,11 @@
+gst-libav1.0 (1.2.2-1) unstable; urgency=medium
+
+  * New upstream bugfix release:
+    + debian/control:
+      - Build-depend on gst-plugins-base >= 1.2.2.
+
+ -- Sebastian Dröge <slomo@debian.org>  Fri, 27 Dec 2013 11:06:09 +0100
+
 gst-libav1.0 (1.2.1-1) unstable; urgency=low
 
   [ Fabian Greffrath ]
