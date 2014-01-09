@@ -5,7 +5,8 @@ include /usr/share/cdbs/1/class/gnome.mk
 include /usr/share/cdbs/1/rules/utils.mk
 include /usr/share/cdbs/1/rules/autoreconf.mk
 
-export LIBTOOLIZE=true
+DEB_DH_AUTORECONF_ARGS += --as-needed
+
 export AUTOPOINT=true
 
 export DEB_BUILD_MAINT_OPTIONS=hardening=-all
