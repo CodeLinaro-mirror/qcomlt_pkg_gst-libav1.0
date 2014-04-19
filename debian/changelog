@@ -1,3 +1,10 @@
+gst-libav1.0 (1.2.4-1) unstable; urgency=medium
+
+  * New upstream bugfix release:
+    + Fixes crash when seeking in h264 videos (Closes: #739579).
+
+ -- Sebastian Dröge <slomo@debian.org>  Sat, 19 Apr 2014 15:53:44 +0200
+
 gst-libav1.0 (1.2.3-1) unstable; urgency=medium
 
   [ Iain Lane ]
