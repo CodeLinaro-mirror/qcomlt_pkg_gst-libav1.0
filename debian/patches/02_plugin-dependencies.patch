@@ -8,8 +8,8 @@ Index: gst-libav1.0/ext/libav/gstav.c
  
 +  gst_plugin_add_dependency_simple (plugin, NULL,
 +      "/usr/lib:/usr/local/lib",
-+      "libavcodec.so.54,"
-+      "libavformat.so.54,"
++      "libavcodec.so.55,"
++      "libavformat.so.55,"
 +      "libswscale.so.2",
 +      GST_PLUGIN_DEPENDENCY_FLAG_NONE);
 +
