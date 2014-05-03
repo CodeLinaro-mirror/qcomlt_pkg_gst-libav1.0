@@ -347,7 +347,6 @@ gst_ffmpegvidenc_set_format (GstVideoEncoder * encoder,
   ffmpegenc->context->coder_type = 0;
   ffmpegenc->context->context_model = 0;
   ffmpegenc->context->scenechange_threshold = 0;
-  ffmpegenc->context->inter_threshold = 0;
 
   /* and last but not least the pass; CBR, 2-pass, etc */
   ffmpegenc->context->flags |= ffmpegenc->pass;
@@ -381,6 +380,11 @@ gst_ffmpegvidenc_set_format (GstVideoEncoder * encoder,
   GST_DEBUG_OBJECT (ffmpegenc, "Extracting common video information");
   /* fetch pix_fmt, fps, par, width, height... */
   gst_ffmpeg_videoinfo_to_context (&state->info, ffmpegenc->context);
+
+  /* sanitize time base */
+  if (ffmpegenc->context->time_base.num <= 0
+      || ffmpegenc->context->time_base.den <= 0)
+    goto insane_timebase;
 
   if ((oclass->in_plugin->id == AV_CODEC_ID_MPEG4)
       && (ffmpegenc->context->time_base.den > 65535)) {
@@ -530,6 +534,13 @@ unsupported_codec:
     GST_DEBUG ("Unsupported codec - no caps found");
     return FALSE;
   }
+
+insane_timebase:
+  {
+    GST_ERROR_OBJECT (ffmpegenc, "Rejecting time base %d/%d",
+        ffmpegenc->context->time_base.den, ffmpegenc->context->time_base.num);
+    return FALSE;
+  }
 }
 
 
@@ -544,22 +555,10 @@ gst_ffmpegvidenc_propose_allocation (GstVideoEncoder * encoder,
 }
 
 static void
-ffmpegenc_setup_working_buf (GstFFMpegVidEnc * ffmpegenc)
+gst_ffmpegvidenc_free_avpacket (gpointer pkt)
 {
-  guint wanted_size =
-      ffmpegenc->context->width * ffmpegenc->context->height * 6 +
-      FF_MIN_BUFFER_SIZE;
-
-  /* Above is the buffer size used by ffmpeg/ffmpeg.c */
-
-  if (ffmpegenc->working_buf == NULL ||
-      ffmpegenc->working_buf_size != wanted_size) {
-    if (ffmpegenc->working_buf)
-      g_free (ffmpegenc->working_buf);
-    ffmpegenc->working_buf_size = wanted_size;
-    ffmpegenc->working_buf = g_malloc (ffmpegenc->working_buf_size);
-  }
-  ffmpegenc->buffer_size = wanted_size;
+  av_packet_unref ((AVPacket *)pkt);
+  g_slice_free (AVPacket, pkt);
 }
 
 static GstFlowReturn
@@ -568,9 +567,11 @@ gst_ffmpegvidenc_handle_frame (GstVideoEncoder * encoder,
 {
   GstFFMpegVidEnc *ffmpegenc = (GstFFMpegVidEnc *) encoder;
   GstBuffer *outbuf;
-  gint ret_size = 0, c;
+  gint ret = 0, c;
   GstVideoInfo *info = &ffmpegenc->input_state->info;
   GstVideoFrame vframe;
+  AVPacket * pkt;
+  int have_data = 0;
 
   if (GST_VIDEO_CODEC_FRAME_IS_FORCE_KEYFRAME (frame))
     ffmpegenc->picture->pict_type = AV_PICTURE_TYPE_I;
@@ -596,18 +597,23 @@ gst_ffmpegvidenc_handle_frame (GstVideoEncoder * encoder,
       gst_ffmpeg_time_gst_to_ff (frame->pts /
       ffmpegenc->context->ticks_per_frame, ffmpegenc->context->time_base);
 
-  ffmpegenc_setup_working_buf (ffmpegenc);
+  have_data = 0;
+  pkt = g_slice_new0 (AVPacket);
 
-  ret_size = avcodec_encode_video (ffmpegenc->context,
-      ffmpegenc->working_buf, ffmpegenc->working_buf_size, ffmpegenc->picture);
+  ret =
+      avcodec_encode_video2 (ffmpegenc->context, pkt, ffmpegenc->picture,
+      &have_data);
 
   gst_video_frame_unmap (&vframe);
 
-  if (ret_size < 0)
+  if (ret < 0 || !have_data)
+    g_slice_free (AVPacket, pkt);
+
+  if (ret < 0)
     goto encode_fail;
 
   /* Encoder needs more data */
-  if (!ret_size)
+  if (!have_data)
     return GST_FLOW_OK;
 
   /* save stats info if there is some as well as a stats file */
@@ -622,15 +628,10 @@ gst_ffmpegvidenc_handle_frame (GstVideoEncoder * encoder,
   /* Get oldest frame */
   frame = gst_video_encoder_get_oldest_frame (encoder);
 
-  /* Allocate output buffer */
-  if (gst_video_encoder_allocate_output_frame (encoder, frame,
-          ret_size) != GST_FLOW_OK) {
-    gst_video_codec_frame_unref (frame);
-    goto alloc_fail;
-  }
-
-  outbuf = frame->output_buffer;
-  gst_buffer_fill (outbuf, 0, ffmpegenc->working_buf, ret_size);
+  outbuf =
+      gst_buffer_new_wrapped_full (0, pkt->data, pkt->size, 0, pkt->size, pkt,
+      gst_ffmpegvidenc_free_avpacket);
+  frame->output_buffer = outbuf;
 
   /* buggy codec may not set coded_frame */
   if (ffmpegenc->context->coded_frame) {
@@ -654,17 +655,8 @@ encode_fail:
     GST_ERROR_OBJECT (ffmpegenc,
         "avenc_%s: failed to encode buffer", oclass->in_plugin->name);
 #endif /* GST_DISABLE_GST_DEBUG */
-    return GST_FLOW_OK;
-  }
-alloc_fail:
-  {
-#ifndef GST_DISABLE_GST_DEBUG
-    GstFFMpegVidEncClass *oclass =
-        (GstFFMpegVidEncClass *) (G_OBJECT_GET_CLASS (ffmpegenc));
-    GST_ERROR_OBJECT (ffmpegenc,
-        "avenc_%s: failed to allocate buffer", oclass->in_plugin->name);
-#endif /* GST_DISABLE_GST_DEBUG */
-    return GST_FLOW_ERROR;
+    /* avoid frame (and ts etc) piling up */
+    return gst_video_encoder_finish_frame (encoder, frame);
   }
 }
 
@@ -674,7 +666,9 @@ gst_ffmpegvidenc_flush_buffers (GstFFMpegVidEnc * ffmpegenc, gboolean send)
   GstVideoCodecFrame *frame;
   GstFlowReturn flow_ret = GST_FLOW_OK;
   GstBuffer *outbuf;
-  gint ret_size;
+  gint ret;
+  AVPacket pkt;
+  int have_data = 0;
 
   GST_DEBUG_OBJECT (ffmpegenc, "flushing buffers with sending %d", send);
 
@@ -684,13 +678,12 @@ gst_ffmpegvidenc_flush_buffers (GstFFMpegVidEnc * ffmpegenc, gboolean send)
 
   while ((frame =
           gst_video_encoder_get_oldest_frame (GST_VIDEO_ENCODER (ffmpegenc)))) {
+    memset (&pkt, 0, sizeof (pkt));
+    have_data = 0;
 
-    ffmpegenc_setup_working_buf (ffmpegenc);
+    ret = avcodec_encode_video2 (ffmpegenc->context, &pkt, NULL, &have_data);
 
-    ret_size = avcodec_encode_video (ffmpegenc->context,
-        ffmpegenc->working_buf, ffmpegenc->working_buf_size, NULL);
-
-    if (ret_size < 0) {         /* there should be something, notify and give up */
+    if (ret < 0) {              /* there should be something, notify and give up */
 #ifndef GST_DISABLE_GST_DEBUG
       GstFFMpegVidEncClass *oclass =
           (GstFFMpegVidEncClass *) (G_OBJECT_GET_CLASS (ffmpegenc));
@@ -708,20 +701,10 @@ gst_ffmpegvidenc_flush_buffers (GstFFMpegVidEnc * ffmpegenc, gboolean send)
             (("Could not write to file \"%s\"."), ffmpegenc->filename),
             GST_ERROR_SYSTEM);
 
-    if (send) {
-      if (gst_video_encoder_allocate_output_frame (GST_VIDEO_ENCODER
-              (ffmpegenc), frame, ret_size) != GST_FLOW_OK) {
-#ifndef GST_DISABLE_GST_DEBUG
-        GstFFMpegVidEncClass *oclass =
-            (GstFFMpegVidEncClass *) (G_OBJECT_GET_CLASS (ffmpegenc));
-        GST_WARNING_OBJECT (ffmpegenc,
-            "avenc_%s: failed to allocate buffer", oclass->in_plugin->name);
-#endif /* GST_DISABLE_GST_DEBUG */
-        gst_video_codec_frame_unref (frame);
-        break;
-      }
-      outbuf = frame->output_buffer;
-      gst_buffer_fill (outbuf, 0, ffmpegenc->working_buf, ret_size);
+    if (send && have_data) {
+      outbuf = gst_buffer_new_wrapped_full (0, pkt.data, pkt.size, 0, pkt.size,
+          pkt.data, av_free);
+      frame->output_buffer = outbuf;
 
       if (ffmpegenc->context->coded_frame->key_frame)
         GST_VIDEO_CODEC_FRAME_SET_SYNC_POINT (frame);
@@ -729,7 +712,8 @@ gst_ffmpegvidenc_flush_buffers (GstFFMpegVidEnc * ffmpegenc, gboolean send)
       flow_ret =
           gst_video_encoder_finish_frame (GST_VIDEO_ENCODER (ffmpegenc), frame);
     } else {
-      gst_video_codec_frame_unref (frame);
+      /* no frame attached, so will be skipped and removed from frame list */
+      gst_video_encoder_finish_frame (GST_VIDEO_ENCODER (ffmpegenc), frame);
     }
   }
 
@@ -856,10 +840,6 @@ gst_ffmpegvidenc_stop (GstVideoEncoder * encoder)
   if (ffmpegenc->file) {
     fclose (ffmpegenc->file);
     ffmpegenc->file = NULL;
-  }
-  if (ffmpegenc->working_buf) {
-    g_free (ffmpegenc->working_buf);
-    ffmpegenc->working_buf = NULL;
   }
   if (ffmpegenc->input_state) {
     gst_video_codec_state_unref (ffmpegenc->input_state);
