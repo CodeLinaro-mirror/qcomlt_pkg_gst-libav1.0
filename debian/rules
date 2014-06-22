@@ -7,8 +7,6 @@ include /usr/share/cdbs/1/rules/autoreconf.mk
 
 DEB_DH_AUTORECONF_ARGS += --as-needed
 
-export AUTOPOINT=true
-
 export DEB_BUILD_MAINT_OPTIONS=hardening=-all
 include /usr/share/dpkg/buildflags.mk
 
