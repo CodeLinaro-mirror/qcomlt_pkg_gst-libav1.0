@@ -1,3 +1,9 @@
+gst-libav1.0 (1.4.0-1~trusty1) trusty; urgency=medium
+
+  * Upload to trusty
+
+ -- Nicolas Dechesne <nicolas.dechesne@linaro.org>  Tue, 22 Jul 2014 12:22:26 +0000
+
 gst-libav1.0 (1.4.0-1) unstable; urgency=medium
 
   * New upstream stable release.
